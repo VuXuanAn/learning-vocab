@@ -1,33 +1,49 @@
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
+import { isAuthRetryableFetchError, type Session } from '@supabase/supabase-js'
 import { getActiveUserId } from './db'
-﻿import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
-import type { Session } from '@supabase/supabase-js'
 import { supabase } from './supabase'
-const AuthContext = createContext<{ session: Session | null; loading: boolean }>({ session: null, loading: true })
+
+type AuthState = { session: Session | null; loading: boolean; restoreError: boolean }
+const initialAuthState: AuthState = { session: null, loading: !!supabase, restoreError: false }
+const AuthContext = createContext(initialAuthState)
+
 export const useAuth = () => useContext(AuthContext)
 export default function AuthProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<Session | null>(null)
-  const [loading, setLoading] = useState(!!supabase)
+  const [auth, setAuth] = useState(initialAuthState)
   useEffect(() => {
     if (!supabase) return
     let active = true
     let authChanged = false
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, next) => {
-      authChanged = true
-      if (active) {
-        if (getActiveUserId() && getActiveUserId() !== next?.user.id) {
-          setSession(null); setLoading(true)
-          // Keep the old database instance bound to old in-flight operations.
-          // A new document opens the next account's database from scratch.
-          window.location.replace('/')
-          return
-        }
-        setSession(next); setLoading(false)
+
+    function applySession(session: Session | null) {
+      const activeUserId = getActiveUserId()
+      if (activeUserId && activeUserId !== session?.user.id) {
+        setAuth({ session: null, loading: true, restoreError: false })
+        // A new document opens the next account's database from scratch.
+        window.location.replace('/')
+        return
       }
+      setAuth({ session, loading: false, restoreError: false })
+    }
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      // getSession distinguishes refresh errors from a missing session.
+      if (!active || event === 'INITIAL_SESSION') return
+      authChanged = true
+      applySession(session)
     })
-    void supabase.auth.getSession().then(({ data }) => {
-      if (active && !authChanged) { setSession(data.session); setLoading(false) }
-    }).catch(() => { if (active && !authChanged) setLoading(false) })
+
+    function showRestoreError() {
+      if (active && !authChanged) setAuth({ session: null, loading: false, restoreError: true })
+    }
+
+    void supabase.auth.getSession().then(({ data, error }) => {
+      if (!active || authChanged) return
+      if (isAuthRetryableFetchError(error)) showRestoreError()
+      else applySession(data.session)
+    }).catch(showRestoreError)
+
     return () => { active = false; subscription.unsubscribe() }
   }, [])
-  return <AuthContext value={{ session, loading }}>{children}</AuthContext>
+  return <AuthContext value={auth}>{children}</AuthContext>
 }
