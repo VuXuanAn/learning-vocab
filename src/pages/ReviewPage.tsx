@@ -26,6 +26,7 @@ import { generateCards, noteLabels } from '../lib/cards'
 import { filterNotesByFolder, folderPath } from '../lib/folders'
 import { formatInterval, isDue, isLearning, nextReview, reviewGrades, type Grade } from '../lib/review'
 import { saveReview } from '../lib/review-storage'
+import { setFolderReverseCards } from '../lib/folder-storage'
 import CardHtml from '../lib/CardHtml'
 import SpeakButton from '../lib/SpeakButton'
 
@@ -147,7 +148,7 @@ function ReviewContent({ folderId }: { folderId: string }) {
   const completed = session ? session.total - queue.length : 0
   async function changeDirection(checked: boolean) {
     if (!selectedFolder || session) return
-    try { await db.folders.update(selectedFolder.id, { reverseCards: checked }); setRevealed(false); setUnlockedTurn('') }
+    try { await setFolderReverseCards(selectedFolder.id, checked); setRevealed(false); setUnlockedTurn('') }
     catch { toast.error('Không thể lưu chiều học của bộ thẻ.') }
   }
   function start() { if(!hasScope||!available.length)return;setActiveCard(null);setSession({ ids: available.map(item => item.card.id), total: available.length, attempts: 0, directions: Object.fromEntries((folders ?? []).map(folder => [folder.id, reversedFor(folder.id)])) }); setRevealed(false) }

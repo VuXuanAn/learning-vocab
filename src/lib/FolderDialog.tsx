@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { toast } from 'sonner'
 import { db } from './db'
+import { saveVocabularyFolder } from './folder-storage'
 import type { VocabularyFolder } from './folders'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -23,11 +24,7 @@ export default function FolderDialog({ open, onOpenChange, folder, defaultParent
     try {
       const id = folder?.id ?? crypto.randomUUID()
       const nameKey = trimmed.toLocaleLowerCase('vi')
-      if (folder) await db.folders.update(id, { name: trimmed, nameKey })
-      else await db.transaction('rw', db.folders, async () => {
-        if (parentId && !await db.folders.get(parentId)) throw new Error('missing-parent')
-        await db.folders.add({ id, name: trimmed, nameKey, parentId, createdAt: Date.now() })
-      })
+      await saveVocabularyFolder({ id, name: trimmed, nameKey, parentId, createdAt: Date.now() }, !!folder)
       onSaved(id); onOpenChange(false); toast.success(folder ? 'Đã đổi tên thư mục.' : 'Đã tạo thư mục.')
     } catch (cause) { setError(cause instanceof Error && cause.name === 'ConstraintError' ? 'Tên thư mục đã tồn tại. Hãy chọn tên khác.' : 'Không thể lưu thư mục. Vui lòng thử lại.') }
     finally { setBusy(false) }

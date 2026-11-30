@@ -10,8 +10,10 @@ import type { CardTemplate } from './templates'
 import type { VocabularyFolder } from './folders'
 import type { Note } from './cards'
 import type { SyncedRow } from './row-codec'
+import type { VocabularyWriter } from './vocabulary-cloud'
 
 export class VocabDatabase extends Dexie {
+  vocabulary?: VocabularyWriter
   grammarFolders!: Table<GrammarFolder, string>
   grammarEntries!: Table<GrammarEntry, string>
   vocabularyCache!: Table<CachedVocabulary, string>

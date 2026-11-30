@@ -336,3 +336,23 @@ input.grammar-assignment-radio {
 /* A warm sheet for free-form sentence analysis, with the shared formatting tools. */
 .scratchpad-paper .grammar-text-editor { background: #fffef7; min-height: 100%; padding: 1.5rem; }
 .scratchpad-paper > div { flex: 1 1 0%; min-height: 0; }
+
+.writing-editor [data-writing-grammar] {
+  box-shadow: inset 0 -2px #eab308;
+  cursor: pointer;
+}
+.writing-editor [data-writing-grammar]:not(mark *):not(:has(mark)) { background-color: #fef9c3; }
+.writing-editor .writing-vocab-link {
+  border-radius: 3px;
+  text-decoration: underline dotted #047857 2px;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+.writing-editor .writing-vocab-link:not(mark *):not(:has(mark)) {
+  background-color: #d1fae5;
+}
+.writing-editor .writing-vocab-link:not(mark *):not(:has(mark)):hover {
+  background-color: #a7f3d0;
+}
+.writing-editor mark, .writing-editor [data-writing-comment-id] { cursor: pointer; }
+.writing-editor [data-writing-comment-id] { border-bottom: 2px solid #a855f7; }

@@ -11,7 +11,7 @@ import { grammarFolderPath } from './grammar-folders'
 import { saveGrammarEntry } from './grammar-storage'
 import type { GrammarSource } from './reading-grammar'
 
-export default function AssignReadingGrammarDialog({source,ownerId,onClose,portalContainer}:{source:GrammarSource;ownerId:string;onClose:()=>void;portalContainer?:RefObject<HTMLElement|null>}){
+export default function AssignReadingGrammarDialog({source,ownerId,onClose,portalContainer}:{source:GrammarSource|{quote:string;onAssign:(id:string)=>void};ownerId:string;onClose:()=>void;portalContainer?:RefObject<HTMLElement|null>}){
  const entries=useLiveQuery(()=>db.grammarEntries.where('ownerId').equals(ownerId).sortBy('title'),[ownerId])
  const folders=useLiveQuery(()=>db.grammarFolders.where('ownerId').equals(ownerId).toArray(),[ownerId])
  const [search,setSearch]=useState(''),[selected,setSelected]=useState('')
@@ -24,6 +24,11 @@ export default function AssignReadingGrammarDialog({source,ownerId,onClose,porta
   if(!entry||busy)return
   setBusy(true);setError('')
   try{
+   if('onAssign' in source){
+    source.onAssign(entry.id)
+    onClose()
+    return
+   }
    const sources=[...(entry.source?[entry.source]:[]),...(entry.sources??[])]
    if(sources.some(saved=>saved.articleId===source.articleId&&saved.contentHtml===source.contentHtml&&saved.start===source.start&&saved.end===source.end)){
     toast.info('Đoạn này đã được gán ngữ pháp đã chọn.');onClose();return

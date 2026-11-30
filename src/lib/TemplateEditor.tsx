@@ -24,7 +24,13 @@ export default function TemplateEditor({ onClose, onSaved }: { onClose: () => vo
     const error = validateTemplate(normalized)
     if (error) { toast.error(error); return }
     setBusy(true)
-    try { await db.templates.add(normalized); onSaved(normalized); toast.success('Đã tạo kiểu thẻ mới.') }
+    try {
+      await db.transaction('rw', db.templates, async () => {
+        await db.vocabulary?.commit([{ table: 'templates', op: 'insert', row: normalized }])
+        await db.templates.add(normalized)
+      })
+      onSaved(normalized); toast.success('Đã tạo kiểu thẻ mới.')
+    }
     catch { toast.error('Không thể lưu kiểu thẻ. Vui lòng thử lại.') }
     finally { setBusy(false) }
   }

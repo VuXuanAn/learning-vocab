@@ -2,6 +2,7 @@ import { db } from './db'
 import type { Note } from './cards'
 import { aiTemplate, rowToNote, type SpellingCheck } from './ai-batch'
 import { findRelatedNote, relatedLinkKey } from './related-words'
+import type { VocabularyChange } from './vocabulary-cloud'
 
 export async function saveRelatedNote(parentId: string, word: string, generated: Note) {
   return db.transaction('rw', db.notes, db.folders, async () => {
@@ -11,8 +12,12 @@ export async function saveRelatedNote(parentId: string, word: string, generated:
     const notes = await db.notes.toArray()
     // Recheck after generation: another tab may have created the same word.
     const target = findRelatedNote(notes, parent, word) ?? findRelatedNote(notes, parent, generated.front) ?? generated
+    const values = { ...parent.values, [relatedLinkKey(word)]: target.id }
+    const changes: VocabularyChange[] = [{ table: 'notes', op: 'update', previous: parent, row: { ...parent, values } }]
+    if (target === generated) changes.unshift({ table: 'notes', op: 'insert', row: generated })
+    await db.vocabulary?.commit(changes)
     if (target === generated) await db.notes.add(generated)
-    await db.notes.update(parent.id, { values: { ...parent.values, [relatedLinkKey(word)]: target.id } })
+    await db.notes.update(parent.id, { values })
     return target
   })
 }

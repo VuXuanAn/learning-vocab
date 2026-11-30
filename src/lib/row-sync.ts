@@ -1,6 +1,7 @@
 import type { VocabDatabase } from './db'
-import { rowTables, encodeRow, decodeRow, stable, type RowTable, type WireRow, type LocalRow, type SyncedRow } from './row-codec'
+import { rowTables, sqlTables, encodeRow, decodeRow, stable, type RowTable, type WireRow, type LocalRow, type SyncedRow } from './row-codec'
 import { remoteMap, type RowTransport } from './row-transport'
+import { contextualSyncError } from './row-sync-error'
 import { nextReview, type ReviewRecord, type Grade } from './review'
 export type RowSyncMode = 'merge' | 'upload' | 'download'
 export type RowSyncStatus = { phase: 'syncing' | 'saved' | 'error'; error?: unknown }
@@ -12,6 +13,14 @@ export async function readLocalRows(db: VocabDatabase) {
   }))
 }
 export async function syncRowCycle(db: VocabDatabase, transport: RowTransport, active = () => true, mode: RowSyncMode = 'merge', tables: readonly RowTable[] = rowTables) {
+  try {
+    await syncRows(db, transport, active, mode, tables)
+  } catch (error) {
+    if ((error as { code?: string })?.code !== 'ROW_CONFLICT') throw error
+    if (active()) await syncRows(db, transport, active, mode, tables)
+  }
+}
+async function syncRows(db: VocabDatabase, transport: RowTransport, active: () => boolean, mode: RowSyncMode, tables: readonly RowTable[]) {
   const captured = await readLocalRows(db)
   const base = new Map(captured.bases.map(row => [row.key, row]))
   const remote = Object.fromEntries(rowTables.map(table => [table, new Map()])) as Record<RowTable, Map<string, WireRow>>
@@ -27,7 +36,9 @@ export async function syncRowCycle(db: VocabDatabase, transport: RowTransport, a
   const aliveFolders = new Set([...remote.folders].filter(([, row]) => !row.deleted_at).map(([id]) => id))
   for (const [id] of captured.tables.folders) if (!base.has(key('folders', id))) aliveFolders.add(id)
   const pushed = new Set<string>()
-  for (const table of mode === 'download' ? [] : ['folders', 'templates', 'notes', 'grammarFolders', 'grammarEntries'] as const) {
+  // Note tombstones must be written while their folder still allows edits.
+  for (const phase of mode === 'download' ? [] : ['folders', 'templates', 'notes', 'folderDeletions', 'grammarFolders', 'grammarEntries'] as const) {
+    const table = phase === 'folderDeletions' ? 'folders' : phase
     if (!tables.includes(table)) continue
     const ids = new Set([...captured.tables[table].keys(), ...captured.bases.filter(row => row.table === table).map(row => row.id)])
     // Create/update parents before child folders, independent of IndexedDB key order.
@@ -40,6 +51,7 @@ export async function syncRowCycle(db: VocabDatabase, transport: RowTransport, a
     ordered.sort((a, b) => Number(!captured.tables[table].has(a)) - Number(!captured.tables[table].has(b)))
     for (const id of ordered) {
       if (!active()) return
+      if (table === 'folders' && (phase === 'folderDeletions') === captured.tables.folders.has(id)) continue
       if (!dirty(table, id)) continue
       const previous = base.get(key(table, id))
       const server = remote[table].get(id)
@@ -51,6 +63,10 @@ export async function syncRowCycle(db: VocabDatabase, transport: RowTransport, a
       }
       const value = localValue(table, id)
       if (table === 'notes' && value && !aliveFolders.has(value.folder_id)) continue
+      if (table === 'notes' && !value && server && remote.folders.get(server.folder_id)?.deleted_at) {
+        pushed.add(key(table, id))
+        continue
+      }
       if (!value && !server) continue
       const theirs = server ? encodeRow(table, decodeRow(table, server)) : null
       if (stable(value) === stable(theirs)) { pushed.add(key(table, id)); continue }
@@ -58,6 +74,12 @@ export async function syncRowCycle(db: VocabDatabase, transport: RowTransport, a
       if (value && previous?.value && theirs) {
         patch = Object.fromEntries(Object.keys(value).filter(field => stable(value[field]) !== stable(previous.value![field])).map(field => [field, value[field]]))
         if (!Object.keys(patch).length) continue
+      }
+      const sourceFolder = table === 'notes' && server ? remote.folders.get(server.folder_id) : undefined
+      const targetFolder = table === 'notes' && value ? remote.folders.get(value.folder_id) : undefined
+      if (table === 'folders' && server?.permission && server.permission !== 'owner' ||
+          sourceFolder?.permission === 'viewer' || targetFolder?.permission === 'viewer') {
+        throw contextualSyncError({ code: 'SYNC_READ_ONLY' }, sqlTables[table], server ? 'update' : 'insert')
       }
       const saved = await transport.write(table, id, patch, server)
       if (table === 'folders') {
@@ -144,7 +166,8 @@ export async function syncRowCycle(db: VocabDatabase, transport: RowTransport, a
           const previous = base.get(key(table, id))
           if (pushed.has(key(table, id)) && server) acknowledgements.push({ key: key(table, id), table, id, remote: server, value: localValue(table, id) })
           else if (previous) {
-            const deletedParent = ['reviews', 'reviewLogs'].includes(table) && remote.notes.get(previous.remote.note_id)?.deleted_at
+            const note = ['reviews', 'reviewLogs'].includes(table) ? remote.notes.get(previous.remote.note_id) : undefined
+            const deletedParent = note && (note.deleted_at || remote.folders.get(note.folder_id)?.deleted_at)
             acknowledgements.push(deletedParent && !current.has(id) ? { ...previous, value: null } : previous)
           }
           continue
@@ -164,7 +187,8 @@ export async function syncRowCycle(db: VocabDatabase, transport: RowTransport, a
     }
     await db.syncRows.where('table').anyOf([...tables]).delete()
     await db.syncRows.bulkPut(acknowledgements)
-    await db.syncMeta.put({ id: tables === rowTables ? 'current' : 'grammar-auto', lastSyncAt: new Date().toISOString(), mode })
+    const metaId = tables === rowTables ? 'current' : tables.includes('notes') ? 'vocabulary-migration' : 'grammar-auto'
+    await db.syncMeta.put({ id: metaId, lastSyncAt: new Date().toISOString(), mode })
   })
 }
 export async function restoreSyncBackup(db: VocabDatabase) {

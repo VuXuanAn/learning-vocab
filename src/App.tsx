@@ -11,8 +11,8 @@ import DriveConnectionInitializer from './lib/DriveConnectionInitializer'
 import AppSidebar from './lib/AppSidebar'
 import { useLayoutSettings } from './lib/settings'
 import SpeakingPage from './pages/SpeakingPage'
+import WritingPage from './pages/WritingPage'
 import ReadingPage from './pages/ReadingPage'
-import VocabularySyncProvider from './lib/VocabularySyncProvider'
 import PreferencesSyncProvider from './lib/PreferencesSyncProvider'
 import CardManagerPage from './pages/CardManagerPage'
 import { useState } from 'react'
@@ -32,7 +32,7 @@ import ReviewPage from './pages/ReviewPage'
 import { Button } from '@/components/ui/button'
 
 export default function App() {
-  return <BrowserRouter><AuthProvider><DriveConnectionInitializer/><Toaster richColors position="top-right"/><Routes><Route element={<PublicLayout/>}><Route index element={<HomeEntry/>}/><Route element={<ProtectedLayout/>}><Route path="folders" element={<HomePage/>}/><Route path="speaking" element={<SpeakingPage key="list" mode="list"/>}/><Route path="speaking/lessons/:lessonId" element={<SpeakingPage key="detail" mode="detail"/>}/><Route path="speaking/practice" element={<Navigate to="/speaking" replace/>}/><Route path="reading" element={<ReadingPage key="reading-list"/>}/><Route path="reading/articles/:articleId" element={<ReadingPage key="reading-detail"/>}/><Route path="grammar" element={<GrammarPage/>}/><Route path="irregular-verbs" element={<IrregularVerbsPage/>}/><Route path="cards" element={<CardManagerPage/>}/><Route path="add" element={<AddVocabularyPage/>}/><Route path="settings" element={<SettingsPage/>}/><Route path="review" element={<ReviewPage/>}/></Route><Route path="*" element={<Navigate to="/" replace/>}/></Route></Routes></AuthProvider></BrowserRouter>
+  return <BrowserRouter><AuthProvider><DriveConnectionInitializer/><Toaster richColors position="top-right"/><Routes><Route element={<PublicLayout/>}><Route index element={<HomeEntry/>}/><Route element={<ProtectedLayout/>}><Route path="folders" element={<HomePage/>}/><Route path="speaking" element={<SpeakingPage key="list" mode="list"/>}/><Route path="speaking/lessons/:lessonId" element={<SpeakingPage key="detail" mode="detail"/>}/><Route path="speaking/practice" element={<Navigate to="/speaking" replace/>}/><Route path="reading" element={<ReadingPage key="reading-list"/>}/><Route path="reading/articles/:articleId" element={<ReadingPage key="reading-detail"/>}/><Route path="writing/:articleId?" element={<WritingPage/>}/><Route path="grammar" element={<GrammarPage/>}/><Route path="irregular-verbs" element={<IrregularVerbsPage/>}/><Route path="cards" element={<CardManagerPage/>}/><Route path="add" element={<AddVocabularyPage/>}/><Route path="settings" element={<SettingsPage/>}/><Route path="review" element={<ReviewPage/>}/></Route><Route path="*" element={<Navigate to="/" replace/>}/></Route></Routes></AuthProvider></BrowserRouter>
 }
 function HomeEntry() { const {session}=useAuth(); return session ? <Navigate to="/folders" replace/> : <LandingPage/> }
 function PublicLayout() {
@@ -51,5 +51,5 @@ function PublicLayout() {
 function ProtectedLayout() {
   const { session } = useAuth()
   if (!session) return <Navigate to="/" replace/>
-  return <AccountWorkspace key={session.user.id} userId={session.user.id}><PreferencesSyncProvider><VocabularySyncProvider><GrammarSyncProvider><AddVocabularyProvider><MeaningReminderProvider><GrammarSelectionProvider><Scratchpad/><QuickGrammarSearch/><QuickVocabularySearch/><div className="learning-layout"><div className="learning-content"><Outlet/></div><LearningRail/></div></GrammarSelectionProvider></MeaningReminderProvider></AddVocabularyProvider></GrammarSyncProvider></VocabularySyncProvider></PreferencesSyncProvider></AccountWorkspace>
+  return <AccountWorkspace key={session.user.id} userId={session.user.id}><PreferencesSyncProvider><GrammarSyncProvider><AddVocabularyProvider><MeaningReminderProvider><GrammarSelectionProvider><Scratchpad/><QuickGrammarSearch/><QuickVocabularySearch/><div className="learning-layout"><div className="learning-content"><Outlet/></div><LearningRail/></div></GrammarSelectionProvider></MeaningReminderProvider></AddVocabularyProvider></GrammarSyncProvider></PreferencesSyncProvider></AccountWorkspace>
 }

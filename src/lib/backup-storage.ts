@@ -1,6 +1,6 @@
 ﻿import { db, type VocabDatabase } from './db'
 import { rowTables } from './row-codec'
-import { folderIds, folderPath } from './folders'
+import { folderIds, folderPath, folderRows } from './folders'
 import { useSettings } from './settings'
 import { normalizePreferences } from './preferences'
 import { parseBackup, type VocabularyBackup } from './backup-format'
@@ -45,11 +45,20 @@ export async function importBackup(raw:unknown, options:{progress:boolean;prefer
  const importedNotes:Note[]=data.notes.map(row=>({...row,id:notes.get(row.id)!,folderId:folders.get(row.folderId)!,template:row.template?mapTemplate(row.template):undefined,values:row.values?Object.fromEntries(Object.entries(row.values).filter(([key,value])=>!key.startsWith('__relatedNote:')||notes.has(value)).map(([key,value])=>[key,key.startsWith('__relatedNote:')?notes.get(value)!:value])):undefined}))
  const importedReviews:ReviewRecord[]=options.progress?data.reviews.map(row=>({...row,id:mapCard(row.id,row.noteId),noteId:notes.get(row.noteId)!,due:new Date(row.due),last_review:row.last_review?new Date(row.last_review):undefined})):[]
  const importedLogs:SavedReviewLog[]=options.progress?data.reviewLogs.map(row=>({...row,id:crypto.randomUUID(),noteId:notes.get(row.noteId)!,cardId:mapCard(row.cardId,row.noteId),log:{...row.log,due:new Date(row.log.due),review:new Date(row.log.review)}})):[]
+ const root={id:rootId,name:rootName,nameKey:rootName.toLocaleLowerCase('vi'),createdAt:Date.now()}
+ const orderedFolders=folderRows([root,...importedFolders],new Set()).map(({folder})=>folder)
+ const importedTemplates=data.templates.map(row=>mapTemplate(row))
  await account.transaction('rw',account.tables,async()=>{
-  await account.syncBackups.add({id:crypto.randomUUID(),createdAt:new Date().toISOString(),tables:Object.fromEntries(await Promise.all(rowTables.map(async table=>[table,await account[table].toArray()]))),bases:await account.syncRows.toArray()})
-  await account.folders.add({id:rootId,name:rootName,nameKey:rootName.toLocaleLowerCase('vi'),createdAt:Date.now()})
-  await account.folders.bulkAdd(importedFolders)
-  await account.templates.bulkAdd(data.templates.map(row=>mapTemplate(row)))
+  if (!account.vocabulary) await account.syncBackups.add({id:crypto.randomUUID(),createdAt:new Date().toISOString(),tables:Object.fromEntries(await Promise.all(rowTables.map(async table=>[table,await account[table].toArray()]))),bases:await account.syncRows.toArray()})
+  await account.vocabulary?.commit([
+   ...orderedFolders.map(row=>({table:'folders',op:'insert',row} as const)),
+   ...importedTemplates.map(row=>({table:'templates',op:'insert',row} as const)),
+   ...importedNotes.map(row=>({table:'notes',op:'insert',row} as const)),
+   ...importedReviews.map(row=>({table:'reviews',op:'insert',row} as const)),
+   ...importedLogs.map(row=>({table:'reviewLogs',op:'insert',row} as const)),
+  ])
+  await account.folders.bulkAdd(orderedFolders)
+  await account.templates.bulkAdd(importedTemplates)
   await account.notes.bulkAdd(importedNotes)
   await account.reviews.bulkAdd(importedReviews)
   await account.reviewLogs.bulkAdd(importedLogs)

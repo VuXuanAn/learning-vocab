@@ -15,6 +15,7 @@ export async function deleteNote(noteId: string) {
     const current = await db.notes.get(noteId)
     if (current?.readOnly) throw new Error('Bạn chỉ có quyền xem bộ thẻ này.')
     if (!current) throw new Error('Thẻ đã bị xóa ở nơi khác.')
+    await db.vocabulary?.commit([{ table: 'notes', op: 'delete', id: noteId }])
     await db.reviews.where('noteId').equals(noteId).delete()
     await db.reviewLogs.where('noteId').equals(noteId).delete()
     await db.notes.delete(noteId)

@@ -9,7 +9,7 @@ const codecUrl = url(read('row-codec'))
 const errorUrl = url(read('row-sync-error'))
 const transportUrl = url(read('row-transport').replace("'./row-codec'", JSON.stringify(codecUrl)).replace("'./row-sync-error'", JSON.stringify(errorUrl)))
 const reviewUrl = url(read('review').replace("'ts-fsrs'", JSON.stringify(import.meta.resolve('ts-fsrs'))))
-const syncUrl = url(read('row-sync').replace("'./row-codec'", JSON.stringify(codecUrl)).replace("'./row-transport'", JSON.stringify(transportUrl)).replace("'./review'", JSON.stringify(reviewUrl)))
+const syncUrl = url(read('row-sync').replace("'./row-codec'", JSON.stringify(codecUrl)).replace("'./row-transport'", JSON.stringify(transportUrl)).replace("'./review'", JSON.stringify(reviewUrl)).replace("'./row-sync-error'", JSON.stringify(errorUrl)))
 const dbUrl = url(read('db').replace("'dexie'", JSON.stringify(import.meta.resolve('dexie'))))
 const { VocabDatabase } = await import(dbUrl)
 const { syncRowCycle, createRowSync, hasPendingRows, readLocalRows, restoreSyncBackup } = await import(syncUrl)
@@ -101,6 +101,79 @@ test('adds parent folders first, uploads individual notes, edits and soft delete
   assert.equal(await f.db.notes.count(),0)
   await f.cycle();assert.equal(f.writes.length,5)
  }finally{await f.db.delete()}
+})
+test('syncs card deletions before closing write access to their folder', async () => {
+ const f = fixture()
+ try {
+  await f.db.folders.bulkAdd([folder(), folder('child', 'f')])
+  await f.db.notes.add(note())
+  await f.cycle()
+  f.writes.length = 0
+  await f.db.transaction('rw', f.db.notes, f.db.folders, async () => {
+   await f.db.notes.delete('n')
+   await f.db.folders.update('child', { parentId: '' })
+   await f.db.folders.delete('f')
+  })
+  await f.cycle()
+  assert.deepEqual(f.writes.map(({ id }) => id), ['child', 'n', 'f'])
+  assert.ok(f.cloud.notes.get('n').deleted_at)
+  assert.ok(f.cloud.folders.get('f').deleted_at)
+  assert.equal(f.cloud.folders.get('child').parent_id, null)
+ } finally { await f.db.delete() }
+})
+test('upload clears pending review deletions when another device already deleted the folder', async () => {
+ const f = fixture()
+ try {
+  await f.db.folders.add(folder())
+  await f.db.notes.add(note())
+  const result = nextReview(undefined, 3, new Date('2026-11-10T00:00:00Z'))
+  await f.db.reviews.add({ ...result.card, id: 'n-forward', noteId: 'n', lastRating: 3, revision: 1 })
+  await f.db.reviewLogs.add({ id: 'log', noteId: 'n', cardId: 'n-forward', log: result.log })
+  await f.cycle()
+  f.cloud.folders.set('f', { ...f.cloud.folders.get('f'), deleted_at: 'later', updated_at: 'later' })
+  await Promise.all([f.db.folders.clear(), f.db.notes.clear(), f.db.reviews.clear(), f.db.reviewLogs.clear()])
+  f.writes.length = 0
+  await f.cycle('upload')
+  assert.deepEqual(f.writes, [])
+  assert.equal(hasPendingRows(await readLocalRows(f.db)), false)
+ } finally { await f.db.delete() }
+})
+test('retries a concurrent update using fresh rows and keeps unrelated cloud edits', async () => {
+ const f = fixture()
+ try {
+  await f.db.folders.add(folder())
+  await f.db.notes.add(note())
+  await f.cycle()
+  await f.db.notes.update('n', { front: 'local edit' })
+  const write = f.transport.write
+  let attempts = 0
+  f.transport.write = async (table, id, value, remote) => {
+   if (++attempts === 1) {
+    f.cloud.notes.set(id, { ...remote, updated_at: 'newer', back: 'cloud edit' })
+    throw Object.assign(new Error('Concurrent update'), { code: 'ROW_CONFLICT' })
+   }
+   assert.equal(remote.updated_at, 'newer')
+   return write(table, id, value, remote)
+  }
+  await f.cycle()
+  assert.equal(attempts, 2)
+  assert.equal((await f.db.notes.get('n')).front, 'local edit')
+  assert.equal((await f.db.notes.get('n')).back, 'cloud edit')
+ } finally { await f.db.delete() }
+})
+test('reports changed sharing permissions and keeps the unsent edit', async () => {
+ const f = fixture()
+ try {
+  await f.db.folders.add(folder())
+  await f.db.notes.add(note())
+  await f.cycle()
+  await f.db.notes.update('n', { front: 'local edit' })
+  f.cloud.folders.set('f', { ...f.cloud.folders.get('f'), permission: 'viewer' })
+  f.writes.length = 0
+  await assert.rejects(f.cycle(), { code: 'SYNC_READ_ONLY', table: 'notes' })
+  assert.deepEqual(f.writes, [])
+  assert.equal((await f.db.notes.get('n')).front, 'local edit')
+ } finally { await f.db.delete() }
 })
 test('offline edits and deletions survive reopening the cache',async()=>{
  const f=fixture()

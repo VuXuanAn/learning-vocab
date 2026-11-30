@@ -4,7 +4,7 @@ import { useAuth } from './AuthProvider'
 import { db } from './db'
 import { supabase } from './supabase'
 import { createRowTransport } from './row-transport'
-import { readLocalRows, syncRowCycle } from './row-sync'
+import { syncRowCycle } from './row-sync'
 import { encodeRow, stable, type RowTable } from './row-codec'
 import { rowSyncErrorMessage } from './row-sync-error'
 
@@ -42,8 +42,7 @@ export default function GrammarSyncProvider({ children }: { children: ReactNode 
   // Observe only Grammar content changes; acknowledgements must not trigger a loop.
   let previous = ''
   const subscription = liveQuery(async () => {
-   const local = await readLocalRows(account)
-   return stable(tables.map(table => [table, [...local.tables[table].values()].map(row => [row.id, encodeRow(table, row)])]))
+   return stable(await Promise.all(tables.map(async table => [table, (await account[table].toArray()).map(row => [row.id, encodeRow(table, row)])])))
   }).subscribe({next:signature => {
    if (signature !== previous) { previous = signature; schedule() }
   }, error:reason => { if (!stopped) setError(reason) }})

@@ -2,6 +2,7 @@ import { readingSourceKey, sourcesForArticle } from './reading-sources'
 ﻿import { z } from 'zod'
 import { db, type VocabDatabase } from './db'
 import type { ReadingArticle, ReadingFolder, ReadingStudyNote, ReadingMatch } from './reading-types'
+import type { VocabularyChange } from './vocabulary-cloud'
 const base={id:z.string().uuid(),ownerId:z.string().min(1),createdAt:z.string(),updatedAt:z.string(),deletedAt:z.string().optional(),metadataSynced:z.boolean().optional()}
 export const readingStudyNoteSchema=z.object({...base,articleId:z.string().uuid(),type:z.enum(['grammar','sentence_structure','expression','other']),title:z.string().trim().min(1).max(160),content:z.string().trim().min(1).max(50000),sourceQuote:z.string().max(10000).default('')})
 export const readingFolderSchema=z.object({...base,name:z.string().trim().min(1).max(100)})
@@ -24,14 +25,17 @@ export async function saveReadingArticle(row:ReadingArticle,account:VocabDatabas
   if(parsed.translation?.sourceHtml!==parsed.contentHtml)parsed.translation=undefined
   const sources=sourcesForArticle(parsed),key=readingSourceKey(parsed.id)
   const affected=new Set([...(previous?.detection?.matches.map(match=>match.noteId)??[]),...sources.keys()])
+  const changes: Extract<VocabularyChange, { table: 'notes'; op: 'update' }>[] = []
   for(const note of await account.notes.bulkGet([...affected])){
    if(!note||note.readOnly)continue
    const folder=note.folderId?await account.folders.get(note.folderId):undefined
    if(folder?.permission==='viewer')continue
    const values={...note.values},source=sources.get(note.id)
    if(source)values[key]=JSON.stringify(source);else delete values[key]
-   if(JSON.stringify(values)!==JSON.stringify(note.values??{}))await account.notes.update(note.id,{values})
+   if(JSON.stringify(values)!==JSON.stringify(note.values??{})) changes.push({ table: 'notes', op: 'update', previous: note, row: { ...note, values } })
   }
+  await account.vocabulary?.commit(changes)
+  await account.notes.bulkPut(changes.map(change => change.row))
   await account.readingArticles.put(parsed)
   if(parsed.deletedAt)await account.readingStudyNotes.where('articleId').equals(parsed.id).filter(note=>!note.deletedAt).modify({deletedAt:parsed.deletedAt,updatedAt:parsed.updatedAt,metadataSynced:false})
  });return parsed

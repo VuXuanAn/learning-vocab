@@ -68,7 +68,7 @@ export function createRowTransport(client: SupabaseClient, userId: string): RowT
       }
       const { data, error } = await query.select('*').maybeSingle()
       if (error) throw contextualSyncError(error, sqlTables[table], remote ? 'update' : 'insert')
-      if (!data) throw Object.assign(new Error('Dữ liệu vừa thay đổi hoặc bạn không còn quyền sửa. Hãy thử lại.'), { code: 'ROW_CONFLICT' })
+      if (!data) throw contextualSyncError({ code: 'ROW_CONFLICT' }, sqlTables[table], 'update')
       return data
     },
     review: async (value, expected, logs) => {

@@ -12,8 +12,10 @@ export async function saveReview(cardId: string, noteId: string, grade: Grade, e
     if (previous && !isDue(previous, now.getTime())) throw new Error('Thẻ chưa đến hạn ôn. Vui lòng chờ đúng lịch.')
     const result = nextReview(previous, grade, now)
     const record: ReviewRecord = { ...result.card, id: cardId, noteId, revision: expectedRevision + 1, lastRating: grade }
+    const log = { id: crypto.randomUUID(), cardId, noteId, log: result.log }
+    await db.vocabulary?.review(record, log, expectedRevision)
     await db.reviews.put(record)
-    await db.reviewLogs.add({ id: crypto.randomUUID(), cardId, noteId, log: result.log })
+    await db.reviewLogs.add(log)
     return record
   })
 }

@@ -20,6 +20,7 @@ export async function saveNoteEdits(original: Note, draft: Note) {
     const current = await db.notes.get(original.id)
     if (!current) throw new Error('Từ vựng đã bị xóa.')
     if (JSON.stringify(current) !== JSON.stringify(original)) throw new Error('Từ vựng đã được sửa ở nơi khác. Hãy hủy và mở chỉnh sửa lại.')
+    await db.vocabulary?.commit([{ table: 'notes', op: 'update', row: next, previous: current }])
     await db.notes.put(next)
   })
 }
