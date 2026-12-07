@@ -1,6 +1,6 @@
 import { Popover } from '@base-ui/react/popover'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { ArrowLeft, Eye, EyeOff, ImagePlus, MapPin, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { ArrowLeft, Eye, EyeOff, ImagePlus, MapPin, Pencil, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState, type ChangeEvent, type MouseEvent } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -10,7 +10,6 @@ import { Input } from '@/components/ui/input'
 import { noteMeaning } from '../lib/card-manager'
 import type { Note } from '../lib/cards'
 import { db, getActiveUserId } from '../lib/db'
-import { saveNotesToFolder } from '../lib/folder-storage'
 import { filterNotesByFolder, type VocabularyFolder } from '../lib/folders'
 import LinkedCardDialog from '../lib/LinkedCardDialog'
 import { noteWord, wordKey } from '../lib/related-words'
@@ -21,8 +20,6 @@ import {
   deleteVocabularyImage, getVocabularyImage, listVocabularyImages, migrateVocabularyImages, renameVocabularyImage,
   retryVocabularyImageCleanup, setVocabularyImagePin, signVocabularyImage, type CloudVocabularyImage,
 } from '../lib/vocabulary-image-cloud'
-
-type PinEditorMode = 'new' | 'find'
 
 type PinDraft = Pick<VocabularyImagePin, 'id' | 'x' | 'y'> & { target?: ImagePinTarget }
 
@@ -292,36 +289,13 @@ function useImageSource(imageId: string) {
 
 function ImageWorkspace({ record, onChange }: { record: CloudVocabularyImage; onChange: () => void }) {
   const imageRef = useImageSource(record.id)
-  const placementRef = useRef<HTMLButtonElement>(null)
-  const placementMenuRef = useRef<HTMLDivElement>(null)
   const [draft, setDraft] = useState<PinDraft | null>(null)
-  const [editor, setEditor] = useState<PinEditorMode | null>(null)
   const [selected, setSelected] = useState('')
   const [showWords, setShowWords] = useState(false)
   const [editingNote, setEditingNote] = useState<Note | null>(null)
   const [openNote, setOpenNote] = useState('')
   const notes = useLiveQuery(() => db.notes.toArray(), [], [])
   const folders = useLiveQuery(() => db.folders.orderBy('createdAt').toArray(), [], [])
-
-  const placementMenuOpen = !!draft && !draft.target && !editor
-
-  useEffect(() => {
-    if (!placementMenuOpen) return
-    function dismissOnClick(event: globalThis.MouseEvent) {
-      if (event.target instanceof Node && event.target !== placementRef.current && !placementMenuRef.current?.contains(event.target)) {
-        setDraft(null)
-      }
-    }
-    function dismissOnEscape(event: KeyboardEvent) {
-      if (event.key === 'Escape') setDraft(null)
-    }
-    document.addEventListener('click', dismissOnClick, true)
-    document.addEventListener('keydown', dismissOnEscape)
-    return () => {
-      document.removeEventListener('click', dismissOnClick, true)
-      document.removeEventListener('keydown', dismissOnEscape)
-    }
-  }, [placementMenuOpen])
 
   function place(event: MouseEvent<HTMLButtonElement>) {
     if (draft) { setDraft(null); return }
@@ -339,7 +313,6 @@ function ImageWorkspace({ record, onChange }: { record: CloudVocabularyImage; on
     const updated: VocabularyImagePin = { ...draft, target }
     await setVocabularyImagePin(record.id, updated.id, updated)
     onChange()
-    setEditor(null)
     setSelected('')
     setDraft(null)
   }
@@ -358,7 +331,7 @@ function ImageWorkspace({ record, onChange }: { record: CloudVocabularyImage; on
     <>
       <div className="relative w-full">
         <img ref={imageRef} alt={record.name} draggable={false} className="block h-auto w-full rounded-xl" />
-        <button ref={placementRef} type="button" aria-label="Đặt ghim trên ảnh"
+        <button type="button" aria-label="Đặt ghim trên ảnh"
           className="absolute inset-0 cursor-crosshair rounded-xl focus-visible:ring-2 focus-visible:ring-emerald-500" onClick={place} />
         <Button type="button" size="icon-sm" variant={showWords ? 'default' : 'outline'} aria-pressed={showWords}
           aria-label={showWords ? 'Ẩn tất cả từ' : 'Hiện tất cả từ'} title={showWords ? 'Ẩn tất cả từ' : 'Hiện tất cả từ'}
@@ -403,7 +376,7 @@ function ImageWorkspace({ record, onChange }: { record: CloudVocabularyImage; on
                       onClick={() => {
                         setSelected('')
                         if (note) setEditingNote(note)
-                        else { setDraft(item); setEditor('find') }
+                        else setDraft(item)
                       }}><Pencil size={15} /></Button>
                     <Button type="button" variant="ghost" size="icon-sm" className="shrink-0 text-red-600"
                       title="Xóa ghim" aria-label="Xóa ghim" onClick={() => void removePin(item.id)}><Trash2 size={15} /></Button>
@@ -413,21 +386,10 @@ function ImageWorkspace({ record, onChange }: { record: CloudVocabularyImage; on
             </Popover.Root>
           )
         })}
-        {draft && !draft.target && <>
-          <span className="pointer-events-none absolute -translate-x-1/2 -translate-y-full text-amber-600" style={{ left: `${draft.x * 100}%`, top: `${draft.y * 100}%` }}><PinMarker /></span>
-          {placementMenuOpen && <div ref={placementMenuRef}
-            role="group" aria-label="Chọn nội dung cho ghim"
-            className={`absolute z-30 grid w-48 max-w-full gap-1 rounded-xl border bg-white p-1.5 shadow-lg ${draft.y > 0.5 ? '-mt-9 -translate-y-full' : 'mt-2'}`}
-            style={{ left: `clamp(0px, calc(${draft.x * 100}% - 6rem), calc(100% - min(12rem, 100%)))`, top: `${draft.y * 100}%` }}>
-            <Button type="button" variant="ghost" className="justify-start" onClick={() => setEditor('new')}><Plus size={16} />Tạo mới</Button>
-            <Button type="button" variant="ghost" className="justify-start" onClick={() => setEditor('find')}><Search size={16} />Tìm thẻ có sẵn</Button>
-          </div>}
-        </>}
+        {draft && <span className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full text-amber-600"
+          style={{ left: `${draft.x * 100}%`, top: `${draft.y * 100}%` }}><PinMarker /></span>}
       </div>
-      {draft && editor && <PinEditor mode={editor} draft={draft} notes={notes} folders={folders} pins={record.pins} onSave={savePin} onCancel={() => {
-        setEditor(null)
-        if (draft.target) setDraft(null)
-      }} />}
+      {draft && <PinEditor draft={draft} notes={notes} folders={folders} pins={record.pins} onSave={savePin} onCancel={() => setDraft(null)} />}
       <VocabularyEditDialog note={editingNote} onClose={() => setEditingNote(null)} />
       {openNote && <LinkedCardDialog selectedNoteId={openNote} onClose={() => setOpenNote('')} />}
     </>
@@ -438,8 +400,7 @@ function PinMarker() {
   return <MapPin aria-hidden="true" className="size-8 fill-current stroke-white drop-shadow-md" />
 }
 
-function PinEditor({ mode, draft, notes, folders, pins, onSave, onCancel }: {
-  mode: PinEditorMode
+function PinEditor({ draft, notes, folders, pins, onSave, onCancel }: {
   draft: PinDraft
   notes: Note[]
   folders: VocabularyFolder[]
@@ -448,30 +409,22 @@ function PinEditor({ mode, draft, notes, folders, pins, onSave, onCancel }: {
   onCancel: () => void
 }) {
   const [noteId, setNoteId] = useState(draft.target?.kind === 'note' ? draft.target.id : '')
-  const [folderId, setFolderId] = useState('')
   const searchFolderKey = `vocab-image-search-folder:${getActiveUserId()}`
   const [rememberedFolderId, setRememberedFolderId] = useState(() => {
     try { return localStorage.getItem(searchFolderKey) ?? 'all' }
     catch { return 'all' }
   })
   const [query, setQuery] = useState('')
-  const [word, setWord] = useState('')
-  const [meaning, setMeaning] = useState('')
   const [busy, setBusy] = useState(false)
-  const [createdNoteId, setCreatedNoteId] = useState('')
-  const writable = folders.filter(folder => folder.permission !== 'viewer')
   const searchFolderId = folders.some(folder => folder.id === rememberedFolderId) ? rememberedFolderId : 'all'
   const pinnedNoteIds = new Set(pins.filter(pin => pin.target.kind === 'note').map(pin => pin.target.id))
   const prefix = wordKey(query)
-  const matches = mode === 'find'
-    ? filterNotesByFolder(notes, searchFolderId, folders)
+  const matches = filterNotesByFolder(notes, searchFolderId, folders)
       .filter(note => !pinnedNoteIds.has(note.id))
       .map(note => ({ note, word: noteWord(note) }))
       .filter(({ word }) => word && wordKey(word).startsWith(prefix))
       .sort((first, second) => first.word.localeCompare(second.word, 'en', { sensitivity: 'base' }))
-    : []
-  const valid = mode === 'find' ? matches.some(({ note }) => note.id === noteId)
-    : !!(word.trim() && meaning.trim() && writable.some(folder => folder.id === folderId))
+  const valid = matches.some(({ note }) => note.id === noteId)
 
   function rememberSearchFolder(id: string) {
     const next = id || 'all'
@@ -484,16 +437,7 @@ function PinEditor({ mode, draft, notes, folders, pins, onSave, onCancel }: {
     if (!valid || busy) return
     setBusy(true)
     try {
-      if (mode === 'new') {
-        const id = createdNoteId || crypto.randomUUID()
-        if (!createdNoteId) {
-          await saveNotesToFolder([{ id, kind: 'basic', front: word.trim(), back: meaning.trim(), extra: '', tags: '', folderId, createdAt: Date.now() }], folderId)
-          setCreatedNoteId(id)
-        }
-        await onSave({ kind: 'note', id })
-      } else {
-        await onSave({ kind: 'note', id: noteId })
-      }
+      await onSave({ kind: 'note', id: noteId })
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Không lưu được ghim.')
     } finally {
@@ -504,12 +448,11 @@ function PinEditor({ mode, draft, notes, folders, pins, onSave, onCancel }: {
   return <Dialog open onOpenChange={open => { if (!open && !busy) onCancel() }}>
     <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg" showCloseButton={!busy}>
       <DialogHeader className="pr-8">
-        <DialogTitle>{mode === 'new' ? 'Tạo từ vựng mới' : 'Tìm thẻ có sẵn'}</DialogTitle>
-        <DialogDescription>{mode === 'new' ? 'Tạo thẻ trong bộ thẻ bạn chọn và gắn vào vị trí trên ảnh.' : 'Chọn một thẻ từ vựng để gắn vào vị trí trên ảnh.'}</DialogDescription>
+        <DialogTitle>Tìm thẻ có sẵn</DialogTitle>
+        <DialogDescription>Chọn một thẻ từ vựng để gắn vào vị trí trên ảnh.</DialogDescription>
       </DialogHeader>
       <form className="space-y-4" onSubmit={event => { event.preventDefault(); void save() }}>
-        <fieldset disabled={busy || !!createdNoteId} className="min-w-0 space-y-3">
-          {mode === 'find' ? <>
+        <fieldset disabled={busy} className="min-w-0 space-y-3">
             <label htmlFor="image-pin-search-folder" className="block text-sm">Thư mục tìm kiếm</label>
             <VocabularyFolderSelect id="image-pin-search-folder" value={searchFolderId} onChange={rememberSearchFolder}
               folders={folders} allowAll allowCreate={false} disabled={busy} />
@@ -523,15 +466,9 @@ function PinEditor({ mode, draft, notes, folders, pins, onSave, onCancel }: {
                 </button>
               </li>)}
             </ul> : <p role="status" className="rounded-lg border px-3 py-4 text-sm text-slate-500">Không tìm thấy thẻ.</p>}
-          </> : <>
-            <Input aria-label="Từ tiếng Anh" placeholder="Từ tiếng Anh" maxLength={200} value={word} onChange={event => setWord(event.target.value)} />
-            <Input aria-label="Nghĩa tiếng Việt" placeholder="Nghĩa tiếng Việt" maxLength={500} value={meaning} onChange={event => setMeaning(event.target.value)} />
-            <label htmlFor="image-pin-folder" className="block text-sm">Lưu từ vào bộ thẻ</label>
-            <VocabularyFolderSelect id="image-pin-folder" value={folderId} onChange={setFolderId} folders={writable} disabled={busy || !!createdNoteId} />
-          </>}
         </fieldset>
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={!valid || busy}>{busy ? 'Đang lưu…' : mode === 'new' ? 'Tạo từ và gắn ghim' : 'Gắn vào ghim'}</Button>
+          <Button type="submit" disabled={!valid || busy}>{busy ? 'Đang lưu…' : 'Gắn vào ghim'}</Button>
           <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>Hủy</Button>
         </div>
       </form>
