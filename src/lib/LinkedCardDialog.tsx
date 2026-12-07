@@ -10,7 +10,7 @@ import { db } from './db'
 import { generateCards } from './cards'
 import AIVocabularyCard from './AIVocabularyCard'
 import CardHtml from './CardHtml'
-export default function LinkedCardDialog({ portalContainer, selectedNoteId, onClose }: { portalContainer: RefObject<HTMLElement | null>; selectedNoteId?: string; onClose?: () => void }) {
+export default function LinkedCardDialog({ portalContainer, selectedNoteId, onClose }: { portalContainer?: RefObject<HTMLElement | null>; selectedNoteId?: string; onClose?: () => void }) {
   const [params, setParams] = useSearchParams()
   const id = selectedNoteId ?? params.get('note') ?? ''
   const irregularVerb = findIrregularVerb(id)

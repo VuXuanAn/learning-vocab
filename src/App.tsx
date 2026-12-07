@@ -15,7 +15,7 @@ import WritingPage from './pages/WritingPage'
 import ReadingPage from './pages/ReadingPage'
 import PreferencesSyncProvider from './lib/PreferencesSyncProvider'
 import CardManagerPage from './pages/CardManagerPage'
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import AccountWorkspace from './lib/AccountWorkspace'
 import { BrowserRouter, NavLink, Navigate, Outlet, Route, Routes } from 'react-router-dom'
 import { BookOpen, Menu } from 'lucide-react'
@@ -31,8 +31,11 @@ import LandingPage from './pages/LandingPage'
 import ReviewPage from './pages/ReviewPage'
 import { Button } from '@/components/ui/button'
 
+const VocabularyImagePage = lazy(() => import('./pages/VocabularyImagePage'))
+const VocabularyMindMapPage = lazy(() => import('./pages/VocabularyMindMapPage'))
+
 export default function App() {
-  return <BrowserRouter><AuthProvider><DriveConnectionInitializer/><Toaster richColors position="top-right"/><Routes><Route element={<PublicLayout/>}><Route index element={<HomeEntry/>}/><Route element={<ProtectedLayout/>}><Route path="folders" element={<HomePage/>}/><Route path="speaking" element={<SpeakingPage key="list" mode="list"/>}/><Route path="speaking/lessons/:lessonId" element={<SpeakingPage key="detail" mode="detail"/>}/><Route path="speaking/practice" element={<Navigate to="/speaking" replace/>}/><Route path="reading" element={<ReadingPage key="reading-list"/>}/><Route path="reading/articles/:articleId" element={<ReadingPage key="reading-detail"/>}/><Route path="writing/:articleId?" element={<WritingPage/>}/><Route path="grammar" element={<GrammarPage/>}/><Route path="irregular-verbs" element={<IrregularVerbsPage/>}/><Route path="cards" element={<CardManagerPage/>}/><Route path="add" element={<AddVocabularyPage/>}/><Route path="settings" element={<SettingsPage/>}/><Route path="review" element={<ReviewPage/>}/></Route><Route path="*" element={<Navigate to="/" replace/>}/></Route></Routes></AuthProvider></BrowserRouter>
+  return <BrowserRouter><AuthProvider><DriveConnectionInitializer/><Toaster richColors position="top-right"/><Routes><Route element={<PublicLayout/>}><Route index element={<HomeEntry/>}/><Route element={<ProtectedLayout/>}><Route path="folders" element={<HomePage/>}/><Route path="speaking" element={<SpeakingPage key="list" mode="list"/>}/><Route path="speaking/lessons/:lessonId" element={<SpeakingPage key="detail" mode="detail"/>}/><Route path="speaking/practice" element={<Navigate to="/speaking" replace/>}/><Route path="reading" element={<ReadingPage key="reading-list"/>}/><Route path="reading/articles/:articleId" element={<ReadingPage key="reading-detail"/>}/><Route path="writing/:articleId?" element={<WritingPage/>}/><Route path="grammar" element={<GrammarPage/>}/><Route path="irregular-verbs" element={<IrregularVerbsPage/>}/><Route path="cards" element={<CardManagerPage/>}/><Route path="vocab/images/:imageId?" element={<Suspense fallback={<p role="status" className="p-6">Đang mở ảnh…</p>}><VocabularyImagePage/></Suspense>}/><Route path="vocab/mind-map" element={<Suspense fallback={<p role="status" className="p-6">Đang mở sơ đồ tư duy…</p>}><VocabularyMindMapPage/></Suspense>}/><Route path="add" element={<AddVocabularyPage/>}/><Route path="settings" element={<SettingsPage/>}/><Route path="review" element={<ReviewPage/>}/></Route><Route path="*" element={<Navigate to="/" replace/>}/></Route></Routes></AuthProvider></BrowserRouter>
 }
 function HomeEntry() { const {session}=useAuth(); return session ? <Navigate to="/folders" replace/> : <LandingPage/> }
 function PublicLayout() {

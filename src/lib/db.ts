@@ -11,6 +11,7 @@ import type { VocabularyFolder } from './folders'
 import type { Note } from './cards'
 import type { SyncedRow } from './row-codec'
 import type { VocabularyWriter } from './vocabulary-cloud'
+import type { VocabularyImage } from './vocabulary-image'
 
 export class VocabDatabase extends Dexie {
   vocabulary?: VocabularyWriter
@@ -31,6 +32,7 @@ export class VocabDatabase extends Dexie {
   folders!: Table<VocabularyFolder, string>
   templates!: Table<CardTemplate, string>
   notes!: Table<Note, string>
+  vocabularyImages!: Table<VocabularyImage, string>
   constructor(name = 'vocab-rows-unassigned') {
     super(name)
     // A new namespace intentionally excludes all legacy snapshot caches.
@@ -73,6 +75,7 @@ export class VocabDatabase extends Dexie {
       }
       await tx.table('syncMeta').filter(row=>row.id.startsWith('grammar-examples-v1-')).delete()
     })
+    this.version(11).stores({ vocabularyImages: 'id, createdAt' })
   }
 }
 export let db = new VocabDatabase()

@@ -28,7 +28,7 @@ test('direct vocabulary writes are atomic and obey sharing permissions', async (
       $$;
       grant usage on schema auth to authenticated;
       insert into auth.users values ('${owner}'), ('${viewer}');`)
-    for (const migration of ['003_shared_vocabulary', '005_row_sync', '006_fix_folder_insert_rls', '014_direct_vocabulary']) {
+    for (const migration of ['003_shared_vocabulary', '005_row_sync', '006_fix_folder_insert_rls', '014_direct_vocabulary', '016_merge_vocabulary_folder', '017_move_vocabulary_folder', '018_edit_vocabulary_folder']) {
       await db.exec(readFileSync('supabase/migrations/' + migration + '.sql', 'utf8'))
     }
     await actor(owner)
@@ -62,6 +62,45 @@ test('direct vocabulary writes are atomic and obey sharing permissions', async (
     assert.deepEqual((await db.query('select id, field_values from notes where deleted_at is null')).rows, [{ id: childNote, field_values: {} }])
     await actor(viewer)
     await assert.rejects(review(), { code: '42501' })
+
+    const group = '10000000-0000-0000-0000-000000000003'
+    const nested = '10000000-0000-0000-0000-000000000004'
+    const moved = '20000000-0000-0000-0000-000000000003'
+    const movedLog = '30000000-0000-0000-0000-000000000002'
+    const merge = ids => db.query('select merge_vocabulary_folder($1,$2,$3::uuid[])', [group, child, ids])
+    await actor(owner)
+    await commit([
+      insert('folders', group, { name: 'AI Group', parent_id: child }),
+      insert('folders', nested, { name: 'Nested', parent_id: group }),
+      insert('notes', moved, card(group)),
+      insert('reviews', moved, { ...progress, note_id: moved, card_key: 'forward' }),
+      insert('reviewLogs', movedLog, { note_id: moved, card_key: 'forward', reviewed_at: now, log: {} }),
+    ])
+    await assert.rejects(merge([]), { code: '40001' })
+    await db.query("insert into folder_members(folder_id,user_id,role) values($1,$2,'viewer')", [child, viewer])
+    await assert.rejects(merge([moved]), { code: '42501' })
+    await db.query('delete from folder_members where folder_id = $1 and user_id = $2', [child, viewer])
+    await merge([moved])
+    assert.deepEqual((await db.query('select folder_id, deleted_at from notes where id = $1', [moved])).rows, [{ folder_id: child, deleted_at: null }])
+    assert.deepEqual((await db.query('select parent_id from folders where id = $1', [nested])).rows, [{ parent_id: child }])
+    assert.equal((await db.query('select id from folders where id = $1 and deleted_at is null', [group])).rows.length, 0)
+    assert.equal((await db.query('select review_revision from user_card_progress where note_id = $1', [moved])).rows[0].review_revision, 1)
+    assert.deepEqual((await db.query('select id from review_logs where note_id = $1', [moved])).rows, [{ id: movedLog }])
+
+    const destination = '10000000-0000-0000-0000-000000000005'
+    await commit([insert('folders', destination, { name: 'Destination' })])
+    const move = (id, parent, expected) => db.query('select move_vocabulary_folder($1,$2,$3)', [id, parent, expected])
+    await assert.rejects(move(nested, destination, null), { code: '40001' })
+    await move(nested, destination, child)
+    assert.deepEqual((await db.query('select parent_id from folders where id = $1', [nested])).rows, [{ parent_id: destination }])
+    await assert.rejects(move(destination, nested, null), { code: '23514' })
+    await move(nested, null, destination)
+    assert.deepEqual((await db.query('select parent_id from folders where id = $1', [nested])).rows, [{ parent_id: null }])
+    const edit = (id, name, parent, expected) => db.query('select edit_vocabulary_folder($1,$2,$3,$4)', [id, name, parent, expected])
+    await edit(nested, 'Renamed', destination, null)
+    assert.deepEqual((await db.query('select name, parent_id from folders where id = $1', [nested])).rows, [{ name: 'Renamed', parent_id: destination }])
+    await assert.rejects(edit(destination, 'Rejected', nested, null), { code: '23514' })
+    assert.deepEqual((await db.query('select name from folders where id = $1', [destination])).rows, [{ name: 'Destination' }])
   } finally {
     await db.close()
   }

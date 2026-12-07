@@ -10,8 +10,14 @@ const note = (id, folderId) => ({ id, folderId, kind: 'basic', front: 'word', ba
 const dbSource = readFileSync(new URL('../src/lib/db.ts', import.meta.url), 'utf8').replace("'vocab-rows-unassigned'", JSON.stringify(name)).replace("'dexie'", JSON.stringify(import.meta.resolve('dexie')))
 const dbUrl = asUrl(dbSource)
 const { db } = await import(dbUrl)
-const storageSource = readFileSync(new URL('../src/lib/folder-storage.ts', import.meta.url), 'utf8').replace("'./db'", JSON.stringify(dbUrl))
-const { saveNotesToFolder, deleteFolder } = await import(asUrl(storageSource))
+const foldersUrl = asUrl(readFileSync(new URL('../src/lib/folders.ts', import.meta.url), 'utf8'))
+const syncErrorUrl = asUrl(readFileSync(new URL('../src/lib/row-sync-error.ts', import.meta.url), 'utf8'))
+const cloudUrl = asUrl('export const supabase = { rpc: (...args) => globalThis.folderTestRpc(...args) }')
+const storageSource = readFileSync(new URL('../src/lib/folder-storage.ts', import.meta.url), 'utf8')
+  .replace("'./db'", JSON.stringify(dbUrl)).replace("'./folders'", JSON.stringify(foldersUrl))
+  .replace("'dexie'", JSON.stringify(import.meta.resolve('dexie')))
+  .replace("'./supabase'", JSON.stringify(cloudUrl)).replace("'./row-sync-error'", JSON.stringify(syncErrorUrl))
+const { saveNotesToFolder, deleteFolder, saveVocabularyFolder } = await import(asUrl(storageSource))
 
 test('folder integrity in the row cache', async context => {
   try {
@@ -51,6 +57,24 @@ test('folder integrity in the row cache', async context => {
         assert.ok(await db.folders.get('existing'))
         assert.ok(await db.notes.get('valid'))
       } finally { db.vocabulary = undefined }
+    })
+    await context.test('moves a subtree without rewriting its cards', async () => {
+      await db.folders.add({ id: 'destination', name: 'Destination', nameKey: 'destination', createdAt: 1 })
+      const child = await db.folders.get('child')
+      const destination = await db.folders.get('destination')
+      const requests = []
+      globalThis.folderTestRpc = async (...args) => { requests.push(args); return { error: null } }
+      db.vocabulary = { commit: async () => {} }
+      await saveVocabularyFolder({ ...child, parentId: 'destination' }, true)
+      assert.equal((await db.folders.get('child')).parentId, 'destination')
+      assert.equal((await db.notes.get('retained')).folderId, 'child')
+      await assert.rejects(() => saveVocabularyFolder({ ...destination, parentId: 'child' }, true))
+      await saveVocabularyFolder({ ...child, name: 'New name', nameKey: 'new name', parentId: '' }, true)
+      assert.equal((await db.folders.get('child')).parentId, '')
+      assert.equal((await db.folders.get('child')).name, 'New name')
+      assert.deepEqual(requests.map(([name]) => name), ['move_vocabulary_folder', 'edit_vocabulary_folder'])
+      delete globalThis.folderTestRpc
+      db.vocabulary = undefined
     })
   } finally { await db.delete() }
 })

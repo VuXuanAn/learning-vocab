@@ -10,6 +10,8 @@ Reading: chạy thêm `migrations/011_reading_library.sql` để tạo bảng th
 
 Writing: chạy `migrations/015_writing_library.sql` để tạo thư mục/bài viết riêng theo tài khoản. **Lưu bài** ghi tên, Bài làm và Bài chữa lên Supabase. Lần mở Writing đầu tiên chuyển bản nháp trình duyệt cũ bằng ID hiện có, giữ nguyên bài đã lưu trên Supabase.
 
+Học từ qua ảnh: chạy `migrations/019_vocabulary_images.sql` trong SQL Editor để tạo bucket riêng tư, bảng ảnh và RPC lưu ghim. Khi mở thư viện bằng trình duyệt đã lưu ảnh cũ, ứng dụng đưa các ảnh đó lên Supabase cùng tên, ngày tải lên và ghim. Bản chờ trong trình duyệt chỉ được dọn sau khi Supabase xác nhận bản ghi. Sau đó, cùng tài khoản có thể xem thư viện trên thiết bị khác.
+
 Mở Supabase Dashboard → SQL Editor bằng role postgres:
 
 1. `migrations/002_user_preferences.sql`: cài đặt cá nhân.

@@ -28,6 +28,7 @@ export type VocabularyChange =
 
 export interface VocabularyWriter {
   commit(changes: VocabularyChange[]): Promise<void>
+  mergeFolder(folderId: string, parentId: string, noteIds: string[]): Promise<void>
   review(record: ReviewRecord, log: SavedReviewLog, expected: number): Promise<void>
 }
 
@@ -90,6 +91,17 @@ export async function openVocabularyCloud(account: VocabDatabase, client: Supaba
   })
 
   account.vocabulary = {
+    async mergeFolder(folderId, parentId, noteIds) {
+      await Dexie.waitFor(Dexie.ignoreTransaction(async () => {
+        const { error } = await client.rpc('merge_vocabulary_folder', {
+          p_folder_id: folderId, p_parent_id: parentId, p_note_ids: noteIds,
+        })
+        if (error?.code === 'PGRST202') throw new Error('Cần áp dụng migration 016_merge_vocabulary_folder.sql trên Supabase.')
+        if (error?.code === '40001') throw new Error('Danh sách thẻ đã thay đổi. Hãy tải lại trang rồi thử lại.')
+        if (error?.code === '42501') throw new Error('Chỉ có thể gộp thư mục của bạn khi cả thư mục con và thư mục cha chưa được chia sẻ.')
+        if (error) throw contextualSyncError(error, 'merge_vocabulary_folder', 'write')
+      }), 20_000)
+    },
     async commit(changes) {
       if (!changes.length) return
       const payload = changes.map(change => {

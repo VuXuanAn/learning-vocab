@@ -18,7 +18,7 @@ import { folderPath } from '../lib/folders'
 import { noteWord } from '../lib/related-words'
 import { managedNotes, noteMeaning, deleteNote } from '../lib/card-manager'
 import { useAddVocabulary } from '../lib/AddVocabularyDialog'
-import NoteEditor from '../lib/NoteEditor'
+import VocabularyEditDialog from '../lib/VocabularyEditDialog'
 import LinkedCardDialog from '../lib/LinkedCardDialog'
 
 export default function CardManagerPage() {
@@ -75,7 +75,7 @@ export default function CardManagerPage() {
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-3 text-sm text-slate-500"><span title="Nếu một từ có nhiều thẻ, trạng thái lấy từ lượt đánh giá gần nhất trong các thẻ đó.">{filtered.length} từ vựng · {filtered.reduce((sum,note) => sum + generateCards(note).length, 0)} thẻ</span><div className="flex items-center gap-2"><Button type="button" variant="outline" size="icon" aria-label="Trang trước" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}><ChevronLeft size={16}/></Button><span className="text-xs">{currentPage} / {pageCount}</span><Button type="button" variant="outline" size="icon" aria-label="Trang sau" disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}><ChevronRight size={16}/></Button></div></div>
     </section>
     <LinkedCardDialog portalContainer={root}/>
-    <Dialog open={!!editing} onOpenChange={open => {if(!open && !busy)setEditing(null)}}><DialogContent showCloseButton={!busy} className="max-h-[90dvh] overflow-y-auto p-0 sm:max-w-3xl"><DialogHeader className="border-b px-6 py-5 pr-12"><DialogTitle>Chỉnh sửa từ vựng</DialogTitle><DialogDescription>Lưu nội dung, giữ nguyên lịch ôn.</DialogDescription></DialogHeader>{editing && <NoteEditor key={editing.id} note={editing} onBusy={setBusy} onClose={() => setEditing(null)}/>}</DialogContent></Dialog>
+    <VocabularyEditDialog note={editing} onClose={() => setEditing(null)} />
     <Dialog open={!!deleting} onOpenChange={open => {if(!open && !busy)setDeleting(null)}}><DialogContent showCloseButton={!busy}><DialogHeader><DialogTitle>Xóa thẻ?</DialogTitle><DialogDescription>Xóa “{deleting ? noteWord(deleting) || deleting.front : ''}” cùng toàn bộ thẻ, lịch ôn và lịch sử trả lời của từ này. Thao tác này không thể hoàn tác trong ứng dụng.</DialogDescription></DialogHeader>{deleteError && <p role="alert" className="text-sm text-red-600">{deleteError}</p>}<div className="flex justify-end gap-3"><Button type="button" variant="outline" disabled={busy} onClick={() => setDeleting(null)}>Hủy</Button><Button type="button" variant="destructive" disabled={busy} onClick={() => void remove()}>{busy ? <LoaderCircle size={16} className="animate-spin"/> : <Trash2 size={16}/>}Xóa thẻ</Button></div></DialogContent></Dialog>
   </main>
 }
