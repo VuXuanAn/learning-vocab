@@ -7,19 +7,19 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { managedNotes } from '../lib/card-manager'
+import { noteMeaning } from '../lib/card-manager'
 import type { Note } from '../lib/cards'
-import { db } from '../lib/db'
+import { db, getActiveUserId } from '../lib/db'
 import { saveNotesToFolder } from '../lib/folder-storage'
-import type { VocabularyFolder } from '../lib/folders'
+import { filterNotesByFolder, type VocabularyFolder } from '../lib/folders'
 import LinkedCardDialog from '../lib/LinkedCardDialog'
-import { noteWord } from '../lib/related-words'
+import { noteWord, wordKey } from '../lib/related-words'
 import VocabularyEditDialog from '../lib/VocabularyEditDialog'
 import VocabularyFolderSelect from '../lib/VocabularyFolderSelect'
 import type { ImagePinTarget, VocabularyImagePin } from '../lib/vocabulary-image'
 import {
-  getVocabularyImage, listVocabularyImages, migrateVocabularyImages, renameVocabularyImage,
-  setVocabularyImagePin, signVocabularyImage, type CloudVocabularyImage,
+  deleteVocabularyImage, getVocabularyImage, listVocabularyImages, migrateVocabularyImages, renameVocabularyImage,
+  retryVocabularyImageCleanup, setVocabularyImagePin, signVocabularyImage, type CloudVocabularyImage,
 } from '../lib/vocabulary-image-cloud'
 
 type PinEditorMode = 'new' | 'find'
@@ -37,9 +37,9 @@ const galleryMonth = new Intl.DateTimeFormat('vi-VN', {
 export default function VocabularyImagePage() {
   const { imageId } = useParams()
   return (
-    <main className="workspace-page px-4 py-5 sm:px-6">
+    <main className="workspace-page px-4 py-5 sm:px-6" data-focus-mode={imageId ? 'true' : undefined}>
       <section key={imageId ?? 'gallery'} className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-6xl space-y-5 pb-5">
+        <div className={`mx-auto space-y-5 pb-5 ${imageId ? '' : 'max-w-6xl'}`}>
           {imageId ? <ImageDetail imageId={imageId} /> : <ImageGallery />}
         </div>
       </section>
@@ -48,8 +48,9 @@ export default function VocabularyImagePage() {
 }
 
 function ImageGallery() {
-  const { data: images, error, refresh } = useCloudImages(listVocabularyImages, '')
+  const { data: images, error, refresh } = useCloudImages(loadImageGallery, '')
   const [uploading, setUploading] = useState(false)
+  const [deleting, setDeleting] = useState<CloudVocabularyImage | null>(null)
   const months = new Map<string, CloudVocabularyImage[]>()
   for (const image of images ?? []) {
     const month = galleryMonth.format(image.createdAt)
@@ -103,7 +104,13 @@ function ImageGallery() {
                 <span className="first-letter:uppercase">{month}</span>
               </h2>
               <ul className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-4">
-                {group.map(image => <li key={image.id} className="min-w-0"><GalleryCard record={image} /></li>)}
+                {group.map(image => <li key={image.id} className="relative min-w-0">
+                  <GalleryCard record={image} />
+                  <Button type="button" variant="outline" size="icon-sm" className="absolute top-2 right-2 bg-white text-red-600 shadow"
+                    aria-label={`Xóa ảnh ${image.name}`} title="Xóa ảnh" onClick={() => setDeleting(image)}>
+                    <Trash2 size={15} />
+                  </Button>
+                </li>)}
               </ul>
             </section>
           ))}
@@ -113,7 +120,44 @@ function ImageGallery() {
           {images ? 'Tải ảnh lên để đặt ghim lên những đồ vật bạn muốn học.' : 'Đang tải ảnh…'}
         </p>
       )}
+      {deleting && <ImageDeleteDialog record={deleting} onClose={() => setDeleting(null)} onDeleted={refresh} />}
     </>
+  )
+}
+
+function ImageDeleteDialog({ record, onClose, onDeleted }: { record: CloudVocabularyImage; onClose: () => void; onDeleted: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function remove() {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await deleteVocabularyImage(record.id)
+      onDeleted()
+      onClose()
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Không xóa được ảnh.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={open => { if (!open && !busy) { if (error) onDeleted(); onClose() } }}>
+      <DialogContent showCloseButton={false}>
+        <DialogHeader>
+          <DialogTitle>Xóa ảnh?</DialogTitle>
+          <DialogDescription className="break-words">Ảnh “{record.name}” và các ghim trên ảnh sẽ bị xóa. Các thẻ từ vựng liên kết vẫn nằm trong bộ thẻ.</DialogDescription>
+        </DialogHeader>
+        {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="outline" disabled={busy} onClick={() => { if (error) onDeleted(); onClose() }}>Hủy</Button>
+          <Button type="button" variant="destructive" disabled={busy} onClick={() => void remove()}>{busy ? 'Đang xóa…' : 'Xóa ảnh'}</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -135,7 +179,7 @@ function ImageDetail({ imageId }: { imageId: string }) {
   const { data: result, error, refresh } = useCloudImages(loadImageDetail, imageId)
   const [renaming, setRenaming] = useState(false)
   return (
-    <>
+    <div className="mx-auto w-[calc(100%-1rem)] max-w-6xl space-y-5 sm:w-[calc(100%-3rem)] lg:w-[calc(100%-6rem)]">
       <Link to={galleryPath} className="inline-flex items-center gap-2 text-sm font-medium text-emerald-700 hover:underline">
         <ArrowLeft size={16} />Thư viện ảnh
       </Link>
@@ -143,12 +187,13 @@ function ImageDetail({ imageId }: { imageId: string }) {
       {result?.image ? <>
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="min-w-0 break-words text-3xl font-bold">{result.image.name}</h1>
-          <Button type="button" variant="outline" size="sm" onClick={() => setRenaming(true)}><Pencil size={15} />Đổi tên ảnh</Button>
+          <Button type="button" variant="outline" size="icon-sm" className="shrink-0 rounded-full"
+            aria-label="Đổi tên ảnh" title="Đổi tên ảnh" onClick={() => setRenaming(true)}><Pencil size={15} /></Button>
         </div>
         <ImageWorkspace record={result.image} onChange={refresh} />
         {renaming && <ImageRenameDialog record={result.image} onSaved={refresh} onClose={() => setRenaming(false)} />}
       </> : !error && <p role="status" className="text-sm text-slate-600">{result ? 'Không tìm thấy ảnh trong thư viện.' : 'Đang tải ảnh…'}</p>}
-    </>
+    </div>
   )
 }
 
@@ -192,6 +237,12 @@ function ImageRenameDialog({ record, onSaved, onClose }: { record: CloudVocabula
 
 async function loadImageDetail(imageId: string) {
   return { image: await getVocabularyImage(imageId) }
+}
+
+async function loadImageGallery() {
+  const images = await listVocabularyImages()
+  void retryVocabularyImageCleanup().catch(() => {})
+  return images
 }
 
 function useCloudImages<T>(load: (imageId: string) => Promise<T>, imageId: string) {
@@ -241,7 +292,8 @@ function useImageSource(imageId: string) {
 
 function ImageWorkspace({ record, onChange }: { record: CloudVocabularyImage; onChange: () => void }) {
   const imageRef = useImageSource(record.id)
-  const [placing, setPlacing] = useState(false)
+  const placementRef = useRef<HTMLButtonElement>(null)
+  const placementMenuRef = useRef<HTMLDivElement>(null)
   const [draft, setDraft] = useState<PinDraft | null>(null)
   const [editor, setEditor] = useState<PinEditorMode | null>(null)
   const [selected, setSelected] = useState('')
@@ -251,12 +303,35 @@ function ImageWorkspace({ record, onChange }: { record: CloudVocabularyImage; on
   const notes = useLiveQuery(() => db.notes.toArray(), [], [])
   const folders = useLiveQuery(() => db.folders.orderBy('createdAt').toArray(), [], [])
 
-  function place(event: MouseEvent<HTMLImageElement>) {
-    if (!placing) { setSelected(''); return }
+  const placementMenuOpen = !!draft && !draft.target && !editor
+
+  useEffect(() => {
+    if (!placementMenuOpen) return
+    function dismissOnClick(event: globalThis.MouseEvent) {
+      if (event.target instanceof Node && event.target !== placementRef.current && !placementMenuRef.current?.contains(event.target)) {
+        setDraft(null)
+      }
+    }
+    function dismissOnEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') setDraft(null)
+    }
+    document.addEventListener('click', dismissOnClick, true)
+    document.addEventListener('keydown', dismissOnEscape)
+    return () => {
+      document.removeEventListener('click', dismissOnClick, true)
+      document.removeEventListener('keydown', dismissOnEscape)
+    }
+  }, [placementMenuOpen])
+
+  function place(event: MouseEvent<HTMLButtonElement>) {
+    if (draft) { setDraft(null); return }
     const bounds = event.currentTarget.getBoundingClientRect()
     setSelected('')
-    setDraft({ id: crypto.randomUUID(), x: (event.clientX - bounds.left) / bounds.width, y: (event.clientY - bounds.top) / bounds.height })
-    setPlacing(false)
+    setDraft({
+      id: crypto.randomUUID(),
+      x: event.detail ? (event.clientX - bounds.left) / bounds.width : 0.5,
+      y: event.detail ? (event.clientY - bounds.top) / bounds.height : 0.5,
+    })
   }
 
   async function savePin(target: ImagePinTarget) {
@@ -281,83 +356,75 @@ function ImageWorkspace({ record, onChange }: { record: CloudVocabularyImage; on
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-3">
-        <Button type="button" variant={placing ? 'default' : 'outline'} onClick={() => { if (draft) setDraft(null); else setPlacing(!placing) }}>
-          <MapPin size={16} />{placing || draft ? 'Hủy đặt ghim' : 'Đặt ghim'}
-        </Button>
-        <Button type="button" variant={showWords ? 'default' : 'outline'} aria-pressed={showWords}
+      <div className="relative w-full">
+        <img ref={imageRef} alt={record.name} draggable={false} className="block h-auto w-full rounded-xl" />
+        <button ref={placementRef} type="button" aria-label="Đặt ghim trên ảnh"
+          className="absolute inset-0 cursor-crosshair rounded-xl focus-visible:ring-2 focus-visible:ring-emerald-500" onClick={place} />
+        <Button type="button" size="icon-sm" variant={showWords ? 'default' : 'outline'} aria-pressed={showWords}
+          aria-label={showWords ? 'Ẩn tất cả từ' : 'Hiện tất cả từ'} title={showWords ? 'Ẩn tất cả từ' : 'Hiện tất cả từ'}
+          className="absolute top-2 right-2 z-20 shadow"
           disabled={!record.pins.some(pin => pin.target.kind === 'note')}
           onClick={() => { setSelected(''); setShowWords(value => !value) }}>
           {showWords ? <EyeOff size={16} /> : <Eye size={16} />}
-          {showWords ? 'Ẩn tất cả từ' : 'Hiện tất cả từ'}
         </Button>
-        {placing && <p role="status" className="text-sm text-slate-600">Bấm vào vị trí muốn gắn từ hoặc bộ thẻ.</p>}
-      </div>
-      <div>
-        <div className="rounded-2xl border bg-white p-2">
-          <div className="relative mx-auto w-fit max-w-full rounded-xl">
-            <img ref={imageRef} alt={record.name} draggable={false} onClick={place} className={`block max-h-[68vh] max-w-full rounded-xl ${placing ? 'cursor-crosshair' : ''}`} />
-            {record.pins.map(item => {
-              const note = item.target.kind === 'note' ? notes.find(row => row.id === item.target.id) : undefined
-              const folder = item.target.kind === 'folder' ? folders.find(row => row.id === item.target.id) : undefined
-              const name = note ? noteWord(note) : folder?.name ?? 'Liên kết không còn khả dụng'
-              return (
-                <Popover.Root key={item.id} open={selected === item.id && !placing && !draft}
-                  onOpenChange={open => setSelected(current => open ? item.id : current === item.id ? '' : current)}>
-                  <Popover.Trigger
-                    className={`absolute grid size-9 -translate-x-1/2 -translate-y-full place-items-end justify-items-center rounded-lg focus-visible:ring-2 focus-visible:ring-amber-400 ${selected === item.id ? 'z-10 text-emerald-950' : 'text-emerald-700'} ${placing ? 'pointer-events-none' : ''}`}
-                    style={{ left: `${item.x * 100}%`, top: `${item.y * 100}%` }}
-                    aria-label={`Ghim: ${name}`} disabled={!!draft || placing}>
-                    <PinMarker />
-                  </Popover.Trigger>
-                  {showWords && note && name && !placing && !draft && <div
-                    className="pointer-events-none absolute z-10 w-max max-w-[min(12rem,100%)] whitespace-pre-wrap break-words rounded-lg border border-emerald-200 bg-white px-2 py-1 text-xs font-medium text-slate-800 shadow"
-                    style={{
-                      left: `${item.x * 100}%`,
-                      top: `calc(${item.y * 100}% - 2.5rem)`,
-                      transform: `translate(-${item.x * 100}%, -100%)`,
-                    }}>
-                    {name}
-                  </div>}
-                  <Popover.Portal>
-                    <Popover.Positioner side="top" sideOffset={6} collisionPadding={12} className="z-40">
-                      <Popover.Popup aria-label={`Thông tin ghim: ${name}`} className="flex max-w-[min(20rem,calc(100vw-1.5rem))] items-center gap-1 rounded-xl border bg-white p-1.5 shadow-lg">
-                        {note ? <button type="button" className="min-w-0 break-words px-2 text-left text-sm font-semibold hover:underline"
-                          onClick={() => { setSelected(''); setOpenNote(note.id) }}>{name}</button>
-                          : folder ? <Link className="min-w-0 break-words px-2 text-sm font-semibold hover:underline"
-                            to={`/review?folder=${encodeURIComponent(folder.id)}`}>{name}</Link>
-                            : <span className="min-w-0 break-words px-2 text-sm">{name}</span>}
-                        <Button type="button" variant="ghost" size="icon-sm" className="shrink-0"
-                          title={note ? 'Sửa từ vựng' : 'Sửa liên kết'} aria-label={note ? 'Sửa từ vựng' : 'Sửa liên kết'}
-                          disabled={note?.readOnly || (!!note && folders.some(row => row.id === note.folderId && row.permission === 'viewer'))}
-                          onClick={() => {
-                            setSelected('')
-                            if (note) setEditingNote(note)
-                            else { setDraft(item); setEditor('find') }
-                          }}><Pencil size={15} /></Button>
-                        <Button type="button" variant="ghost" size="icon-sm" className="shrink-0 text-red-600"
-                          title="Xóa ghim" aria-label="Xóa ghim" onClick={() => void removePin(item.id)}><Trash2 size={15} /></Button>
-                      </Popover.Popup>
-                    </Popover.Positioner>
-                  </Popover.Portal>
-                </Popover.Root>
-              )
-            })}
-            {draft && !draft.target && <>
-              <span className="pointer-events-none absolute -translate-x-1/2 -translate-y-full text-amber-600" style={{ left: `${draft.x * 100}%`, top: `${draft.y * 100}%` }}><PinMarker /></span>
-              {!editor && <div
-                role="group" aria-label="Chọn nội dung cho ghim"
-                className={`absolute z-20 grid w-48 max-w-full gap-1 rounded-xl border bg-white p-1.5 shadow-lg ${draft.y > 0.5 ? '-mt-9 -translate-y-full' : 'mt-2'}`}
-                style={{ left: `clamp(0px, calc(${draft.x * 100}% - 6rem), calc(100% - min(12rem, 100%)))`, top: `${draft.y * 100}%` }}
-                onKeyDown={event => { if (event.key === 'Escape') setDraft(null) }}>
-                <Button type="button" variant="ghost" className="justify-start" onClick={() => setEditor('new')}><Plus size={16} />Tạo mới</Button>
-                <Button type="button" variant="ghost" className="justify-start" onClick={() => setEditor('find')}><Search size={16} />Tìm thẻ có sẵn</Button>
+        {record.pins.map(item => {
+          const note = item.target.kind === 'note' ? notes.find(row => row.id === item.target.id) : undefined
+          const folder = item.target.kind === 'folder' ? folders.find(row => row.id === item.target.id) : undefined
+          const name = note ? noteWord(note) : folder?.name ?? 'Liên kết không còn khả dụng'
+          return (
+            <Popover.Root key={item.id} open={selected === item.id && !draft}
+              onOpenChange={open => setSelected(current => open ? item.id : current === item.id ? '' : current)}>
+              <Popover.Trigger
+                className={`absolute z-10 grid size-9 -translate-x-1/2 -translate-y-full place-items-end justify-items-center rounded-lg focus-visible:ring-2 focus-visible:ring-amber-400 ${selected === item.id ? 'text-emerald-950' : 'text-emerald-700'} ${draft ? 'pointer-events-none' : ''}`}
+                style={{ left: `${item.x * 100}%`, top: `${item.y * 100}%` }}
+                aria-label={`Ghim: ${name}`} disabled={!!draft}>
+                <PinMarker />
+              </Popover.Trigger>
+              {showWords && note && name && <div
+                className="pointer-events-none absolute z-10 w-max max-w-[min(12rem,100%)] whitespace-pre-wrap break-words rounded-lg border border-emerald-200 bg-white px-2 py-1 text-xs font-medium text-slate-800 shadow"
+                style={{
+                  left: `${item.x * 100}%`,
+                  top: `calc(${item.y * 100}% - 2.5rem)`,
+                  transform: `translate(-${item.x * 100}%, -100%)`,
+                }}>
+                {name}
               </div>}
-            </>}
-          </div>
-        </div>
+              <Popover.Portal>
+                <Popover.Positioner side="top" sideOffset={6} collisionPadding={12} className="z-40">
+                  <Popover.Popup aria-label={`Thông tin ghim: ${name}`} className="flex max-w-[min(20rem,calc(100vw-1.5rem))] items-center gap-1 rounded-xl border bg-white p-1.5 shadow-lg">
+                    {note ? <button type="button" className="min-w-0 break-words px-2 text-left text-sm font-semibold hover:underline"
+                      onClick={() => { setSelected(''); setOpenNote(note.id) }}>{name}</button>
+                      : folder ? <Link className="min-w-0 break-words px-2 text-sm font-semibold hover:underline"
+                        to={`/review?folder=${encodeURIComponent(folder.id)}`}>{name}</Link>
+                        : <span className="min-w-0 break-words px-2 text-sm">{name}</span>}
+                    <Button type="button" variant="ghost" size="icon-sm" className="shrink-0"
+                      title={note ? 'Sửa từ vựng' : 'Sửa liên kết'} aria-label={note ? 'Sửa từ vựng' : 'Sửa liên kết'}
+                      disabled={note?.readOnly || (!!note && folders.some(row => row.id === note.folderId && row.permission === 'viewer'))}
+                      onClick={() => {
+                        setSelected('')
+                        if (note) setEditingNote(note)
+                        else { setDraft(item); setEditor('find') }
+                      }}><Pencil size={15} /></Button>
+                    <Button type="button" variant="ghost" size="icon-sm" className="shrink-0 text-red-600"
+                      title="Xóa ghim" aria-label="Xóa ghim" onClick={() => void removePin(item.id)}><Trash2 size={15} /></Button>
+                  </Popover.Popup>
+                </Popover.Positioner>
+              </Popover.Portal>
+            </Popover.Root>
+          )
+        })}
+        {draft && !draft.target && <>
+          <span className="pointer-events-none absolute -translate-x-1/2 -translate-y-full text-amber-600" style={{ left: `${draft.x * 100}%`, top: `${draft.y * 100}%` }}><PinMarker /></span>
+          {placementMenuOpen && <div ref={placementMenuRef}
+            role="group" aria-label="Chọn nội dung cho ghim"
+            className={`absolute z-30 grid w-48 max-w-full gap-1 rounded-xl border bg-white p-1.5 shadow-lg ${draft.y > 0.5 ? '-mt-9 -translate-y-full' : 'mt-2'}`}
+            style={{ left: `clamp(0px, calc(${draft.x * 100}% - 6rem), calc(100% - min(12rem, 100%)))`, top: `${draft.y * 100}%` }}>
+            <Button type="button" variant="ghost" className="justify-start" onClick={() => setEditor('new')}><Plus size={16} />Tạo mới</Button>
+            <Button type="button" variant="ghost" className="justify-start" onClick={() => setEditor('find')}><Search size={16} />Tìm thẻ có sẵn</Button>
+          </div>}
+        </>}
       </div>
-      {draft && editor && <PinEditor mode={editor} draft={draft} notes={notes} folders={folders} onSave={savePin} onCancel={() => {
+      {draft && editor && <PinEditor mode={editor} draft={draft} notes={notes} folders={folders} pins={record.pins} onSave={savePin} onCancel={() => {
         setEditor(null)
         if (draft.target) setDraft(null)
       }} />}
@@ -371,26 +438,47 @@ function PinMarker() {
   return <MapPin aria-hidden="true" className="size-8 fill-current stroke-white drop-shadow-md" />
 }
 
-function PinEditor({ mode, draft, notes, folders, onSave, onCancel }: {
+function PinEditor({ mode, draft, notes, folders, pins, onSave, onCancel }: {
   mode: PinEditorMode
   draft: PinDraft
   notes: Note[]
   folders: VocabularyFolder[]
+  pins: VocabularyImagePin[]
   onSave: (target: ImagePinTarget) => Promise<void>
   onCancel: () => void
 }) {
   const [noteId, setNoteId] = useState(draft.target?.kind === 'note' ? draft.target.id : '')
   const [folderId, setFolderId] = useState('')
-  const [searchFolderId, setSearchFolderId] = useState(draft.target?.kind === 'folder' ? draft.target.id : 'all')
+  const searchFolderKey = `vocab-image-search-folder:${getActiveUserId()}`
+  const [rememberedFolderId, setRememberedFolderId] = useState(() => {
+    try { return localStorage.getItem(searchFolderKey) ?? 'all' }
+    catch { return 'all' }
+  })
   const [query, setQuery] = useState('')
   const [word, setWord] = useState('')
   const [meaning, setMeaning] = useState('')
   const [busy, setBusy] = useState(false)
   const [createdNoteId, setCreatedNoteId] = useState('')
   const writable = folders.filter(folder => folder.permission !== 'viewer')
-  const matches = mode === 'find' ? managedNotes(notes, folders, searchFolderId || 'all', true, query) : []
-  const valid = mode === 'find' ? matches.some(note => note.id === noteId)
+  const searchFolderId = folders.some(folder => folder.id === rememberedFolderId) ? rememberedFolderId : 'all'
+  const pinnedNoteIds = new Set(pins.filter(pin => pin.target.kind === 'note').map(pin => pin.target.id))
+  const prefix = wordKey(query)
+  const matches = mode === 'find'
+    ? filterNotesByFolder(notes, searchFolderId, folders)
+      .filter(note => !pinnedNoteIds.has(note.id))
+      .map(note => ({ note, word: noteWord(note) }))
+      .filter(({ word }) => word && wordKey(word).startsWith(prefix))
+      .sort((first, second) => first.word.localeCompare(second.word, 'en', { sensitivity: 'base' }))
+    : []
+  const valid = mode === 'find' ? matches.some(({ note }) => note.id === noteId)
     : !!(word.trim() && meaning.trim() && writable.some(folder => folder.id === folderId))
+
+  function rememberSearchFolder(id: string) {
+    const next = id || 'all'
+    setRememberedFolderId(next)
+    try { localStorage.setItem(searchFolderKey, next) }
+    catch { /* The folder filter still works for this session. */ }
+  }
 
   async function save() {
     if (!valid || busy) return
@@ -423,15 +511,15 @@ function PinEditor({ mode, draft, notes, folders, onSave, onCancel }: {
         <fieldset disabled={busy || !!createdNoteId} className="min-w-0 space-y-3">
           {mode === 'find' ? <>
             <label htmlFor="image-pin-search-folder" className="block text-sm">Thư mục tìm kiếm</label>
-            <VocabularyFolderSelect id="image-pin-search-folder" value={searchFolderId} onChange={setSearchFolderId}
+            <VocabularyFolderSelect id="image-pin-search-folder" value={searchFolderId} onChange={rememberSearchFolder}
               folders={folders} allowAll allowCreate={false} disabled={busy} />
-            <Input type="search" aria-label="Tìm từ vựng" placeholder="Tìm từ hoặc nghĩa" value={query} onChange={event => setQuery(event.target.value)} />
+            <Input type="search" aria-label="Tìm từ vựng" placeholder="Nhập phần đầu của từ tiếng Anh" value={query} onChange={event => setQuery(event.target.value)} />
             {matches.length ? <ul aria-label="Danh sách từ vựng" className="max-h-[min(16rem,35vh)] divide-y overflow-y-auto rounded-lg border">
-              {matches.map(note => <li key={note.id}>
+              {matches.map(({ note, word }) => <li key={note.id}>
                 <button type="button" aria-pressed={noteId === note.id} onClick={() => setNoteId(note.id)}
                   className="flex w-full items-baseline justify-between gap-3 px-3 py-2.5 text-left hover:bg-emerald-50 focus-visible:outline-emerald-600 aria-pressed:bg-emerald-100">
-                  <span className="min-w-0 break-words font-medium">{noteWord(note)}</span>
-                  <span className="max-w-[45%] break-words text-right text-xs text-slate-600">{folderLabel(note.folderId, folders)}</span>
+                  <span className="min-w-0 break-words font-medium">{word}</span>
+                  <span className="max-w-[55%] break-words text-right text-xs text-slate-600">{noteMeaning(note)}</span>
                 </button>
               </li>)}
             </ul> : <p role="status" className="rounded-lg border px-3 py-4 text-sm text-slate-500">Không tìm thấy thẻ.</p>}
@@ -449,8 +537,4 @@ function PinEditor({ mode, draft, notes, folders, onSave, onCancel }: {
       </form>
     </DialogContent>
   </Dialog>
-}
-
-function folderLabel(id: string | undefined, folders: VocabularyFolder[]) {
-  return folders.find(folder => folder.id === id)?.name ?? 'Không có bộ thẻ'
 }

@@ -42,6 +42,7 @@ export async function listVocabularyImages() {
   const pageSize = 500
   for (let offset = 0; ; offset += pageSize) {
     const { data, error } = await client.from('vocabulary_images').select(fields).eq('owner_id', owner)
+      .is('deleted_at', null)
       .order('created_at', { ascending: false }).order('id', { ascending: false })
       .range(offset, offset + pageSize - 1).returns<ImageRow[]>()
     if (error) throw new Error(error.message)
@@ -54,7 +55,7 @@ export async function getVocabularyImage(id: string) {
   if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) return undefined
   const { client, owner } = connection()
   const { data, error } = await client.from('vocabulary_images').select(fields).eq('owner_id', owner)
-    .eq('id', id).maybeSingle<ImageRow>()
+    .eq('id', id).is('deleted_at', null).maybeSingle<ImageRow>()
   if (error) throw new Error(error.message)
   return data ? decode(data) : undefined
 }
@@ -68,7 +69,8 @@ export async function signVocabularyImage(id: string) {
 
 export async function renameVocabularyImage(id: string, name: string) {
   const { client, owner } = connection()
-  const { error } = await client.from('vocabulary_images').update({ name }).eq('owner_id', owner).eq('id', id).select('id').single()
+  const { error } = await client.from('vocabulary_images').update({ name }).eq('owner_id', owner).eq('id', id)
+    .is('deleted_at', null).select('id').single()
   if (error) throw new Error(error.message)
 }
 
@@ -76,4 +78,31 @@ export async function setVocabularyImagePin(imageId: string, pinId: string, pin:
   const { client } = connection()
   const { error } = await client.rpc('set_vocabulary_image_pin', { p_image_id: imageId, p_pin_id: pinId, p_pin: pin })
   if (error) throw new Error(error.message)
+}
+
+export async function deleteVocabularyImage(id: string) {
+  const { client, owner } = connection()
+  const { error } = await client.from('vocabulary_images').update({
+    deleted_at: new Date().toISOString(),
+    pins: {},
+  }).eq('owner_id', owner).eq('id', id).select('id').single()
+  if (error) throw new Error(error.message)
+  await removeImageFile(id)
+}
+
+export async function retryVocabularyImageCleanup() {
+  const { client, owner } = connection()
+  const { data, error } = await client.from('vocabulary_images').select('id').eq('owner_id', owner)
+    .not('deleted_at', 'is', null).is('storage_removed_at', null).limit(20)
+  if (error) throw new Error(error.message)
+  for (const { id } of data) await removeImageFile(id)
+}
+
+async function removeImageFile(id: string) {
+  const { client, owner } = connection()
+  const { error } = await client.storage.from(bucket).remove([`${owner}/${id}`])
+  if (error) throw new Error(error.message)
+  const recorded = await client.from('vocabulary_images').update({ storage_removed_at: new Date().toISOString() })
+    .eq('owner_id', owner).eq('id', id).not('deleted_at', 'is', null)
+  if (recorded.error) throw new Error(recorded.error.message)
 }
