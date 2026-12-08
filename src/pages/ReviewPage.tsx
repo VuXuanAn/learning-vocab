@@ -31,6 +31,15 @@ import CardHtml from '../lib/CardHtml'
 import SpeakButton from '../lib/SpeakButton'
 
 type Session = LocalReviewSession
+
+function reviewWord(note: Note) {
+  return note.kind === 'ai' ? (note.values?.['Từ vựng'] || note.front).trim().normalize('NFC').toLowerCase() : ''
+}
+
+function reviewPartOfSpeech(note: Note) {
+  return note.values?.['Loại từ']?.trim() || 'Chưa có từ loại'
+}
+
 export default function ReviewPage() {
   const [params] = useSearchParams()
   const folderId = params.get('folder') ?? ''
@@ -116,7 +125,12 @@ function ReviewContent({ folderId }: { folderId: string }) {
   const byId = new Map(all.map(item => [item.card.id, item]))
   const queue = (session?.ids ?? []).flatMap(id => byId.has(id) ? [byId.get(id)!] : [])
   const activeId=activeCard?.attempt===session?.attempts?activeCard?.id:session?.currentId
-  const item = editing ? queue.find(candidate => candidate.card.id === editing.cardId) : selectReviewItem(queue,activeId,candidate=>isDue(records.get(candidate.card.id),now))
+  const item = editing ? queue.find(candidate => candidate.card.id === editing.cardId) : selectReviewItem(queue, activeId, candidate => isDue(records.get(candidate.card.id), now))
+  const word = item ? reviewWord(item.note) : ''
+  const wordGroup = word ? queue.filter(candidate =>
+    reviewWord(candidate.note) === word &&
+    (candidate.card.id === item?.card.id || isDue(records.get(candidate.card.id), now))
+  ) : []
   const selectedId=item?.card.id
   const attempt=session?.attempts
   useEffect(()=>{
@@ -146,6 +160,14 @@ function ReviewContent({ folderId }: { folderId: string }) {
   const path = folderPath(folderId, folders ?? [])
   const loading = !notes || !folders || !saved
   const completed = session ? session.total - queue.length : 0
+  function switchWordCard(id: string) {
+    if (id === selectedId || attempt === undefined || saving || editing || inFlight.current ||
+      !wordGroup.some(candidate => candidate.card.id === id)) return
+    setActiveCard({ id, attempt })
+    setRevealed(false)
+    setUnlockedTurn('')
+    setTypedRevision(value => value + 1)
+  }
   async function changeDirection(checked: boolean) {
     if (!selectedFolder || session) return
     try { await setFolderReverseCards(selectedFolder.id, checked); setRevealed(false); setUnlockedTurn('') }
@@ -157,7 +179,8 @@ function ReviewContent({ folderId }: { folderId: string }) {
     inFlight.current = true; setSaving(true)
     try {
       await saveReview(item.card.id, item.note.id, grade, record?.revision ?? 0)
-      setSession(previous => previous ? { ...previous, currentId: undefined, ids: previous.ids.filter(id => id !== item.card.id), attempts: previous.attempts + 1 } : null)
+      const nextWordCard = wordGroup.find(candidate => candidate.card.id !== item.card.id)
+      setSession(previous => previous ? { ...previous, currentId: nextWordCard?.card.id, ids: previous.ids.filter(id => id !== item.card.id), attempts: previous.attempts + 1 } : null)
       setRevealed(false); setNow(Date.now())
     } catch (error) { toast.error(error instanceof Error ? error.message : 'Không thể lưu lịch ôn. Vui lòng thử lại.') }
     finally { inFlight.current = false; setSaving(false) }
@@ -187,6 +210,16 @@ function ReviewContent({ folderId }: { folderId: string }) {
       <div className="flex flex-wrap items-center justify-between gap-3 text-sm"><span className="text-slate-500">Hoàn thành <strong className="text-emerald-700">{completed}/{session.total}</strong> thẻ · {session.attempts} lượt trả lời</span><div className="flex flex-wrap items-center gap-2">{fullscreenButton}<button type="button" disabled={saving || !!editing} className="secondary h-10 w-40 shrink-0 whitespace-nowrap" onClick={() => { setSession(null); setRevealed(false) }}>Kết thúc phiên</button></div></div>
       <progress className="block h-1.5 w-full appearance-none overflow-hidden rounded-full border-0 bg-slate-200 accent-emerald-600 [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-emerald-600 [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-slate-200 [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-emerald-600" max={session.total || 1} value={completed} aria-label="Tiến độ ôn tập" />
       {!item ? <div className="panel p-10 text-center"><Clock size={32} className="mx-auto text-emerald-700" /><h2 className="mt-4 text-xl font-semibold">Chờ lượt ôn tiếp theo</h2><p className="mt-3 text-slate-500">{queue.length} thẻ đang học lại. Thẻ tiếp theo sau {formatInterval(new Date(nextWaiting), now)}.</p><p className="mt-2 text-xs text-slate-400">Thẻ tự xuất hiện khi đến hạn. Bạn có thể kết thúc phiên và quay lại sau.</p></div> : <div className="study-card-stage"><article className="panel study-flashcard flex min-h-0 flex-col overflow-hidden"><div className="flex justify-between border-b border-slate-100 px-6 py-4 text-xs text-slate-500"><span>{template?.name ?? noteLabels[item.note.kind]}</span><div className="flex items-center gap-3"><span>{reversed ? 'ĐẢO CHIỀU · ' : ''}{revealed ? 'ĐÁP ÁN' : 'MẶT TRƯỚC'}</span><button type="button" className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-emerald-700 hover:bg-emerald-50 disabled:opacity-40" disabled={saving || !!editing} onClick={() => setEditing({note: item.note, cardId: item.card.id})}><Pencil size={15}/>Chỉnh sửa</button></div></div>
+        {wordGroup.length > 1 && <label className="mb-0 flex items-center justify-center gap-2 border-b border-slate-100 px-3 py-2 text-sm text-slate-600">
+          Từ loại
+          <select className="min-w-0 max-w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-sm text-emerald-800" value={item.card.id} disabled={saving || !!editing} onChange={event => switchWordCard(event.target.value)}>
+            {wordGroup.map((candidate, index) => {
+              const partOfSpeech = reviewPartOfSpeech(candidate.note)
+              const repeated = wordGroup.some(other => other !== candidate && reviewPartOfSpeech(other.note) === partOfSpeech)
+              return <option key={candidate.card.id} value={candidate.card.id}>{repeated ? `${partOfSpeech} (${index + 1})` : partOfSpeech}</option>
+            })}
+          </select>
+        </label>}
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" aria-live="polite" key={`${item.card.id}-${session.attempts}`}>
           {item.note.kind === 'ai' ? <AIVocabularyCard note={item.note} revealed={revealed} reversed={reversed} autoVoice={autoVoice} answerCorrect={typedCorrect}/> : template?.format === 'html' ? <div className="p-4"><CardHtml template={template} content={revealed ? item.card.back : item.card.front} title={revealed ? 'Đáp án ôn tập' : 'Câu hỏi ôn tập'} /></div> : <div className="flex min-h-80 flex-col items-center justify-center p-8 text-center" style={template ? { textAlign: template.align, color: template.color, fontSize: template.fontSize } : undefined}><p className="flex w-full flex-wrap items-center justify-center gap-2 whitespace-pre-wrap break-words text-3xl font-semibold">{typedCorrect!==undefined&&!reversed&&<CorrectAnswerBadge correct={typedCorrect}/>}<span className="min-w-0">{item.card.front}</span></p>{revealed && <p className="mt-7 w-full whitespace-pre-wrap break-words border-t border-slate-200 pt-7 text-xl text-emerald-800">{typedCorrect!==undefined&&reversed&&<span className="mr-2 inline-flex align-middle"><CorrectAnswerBadge correct={typedCorrect}/></span>}{item.card.back}</p>}</div>}
           {revealed && item.card.extra && <p className="whitespace-pre-wrap break-words px-8 pb-6 text-sm leading-7 text-slate-500">{item.card.extra}</p>}

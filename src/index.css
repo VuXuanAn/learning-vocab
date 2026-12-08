@@ -101,7 +101,6 @@ button, a, input, select, textarea { outline-offset: 4px; }
 .review-layout > section:not(.review-session) { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .review-session > :not(article) { flex-shrink: 0; }
 .review-session article > :not([aria-live]) { flex-shrink: 0; }
-.review-page[data-focus-mode="true"] .review-session { justify-content: center; }
 .vocab-folders-page [data-slot="table-container"], .card-manager-page [data-slot="table-container"] { overflow: visible; }
 .review-layout > section:not(.review-session) { flex: 1 1 0%; }
 .reading-content .reading-source-highlight { background: #fef08a; outline: 2px solid #facc15; outline-offset: 2px; }
@@ -174,6 +173,10 @@ button, a, input, select, textarea { outline-offset: 4px; }
 .review-layout { max-width: 52rem; margin-right: auto; margin-left: auto; }
 .study-card-stage { display: flex; flex: 1 1 0%; min-height: 0; align-items: center; justify-content: center; padding: .5rem .25rem 1rem; }
 .study-card-stage .study-flashcard { width: 100%; max-width: 46rem; height: min(35rem, 100%); flex: 0 1 auto; border-radius: 1.5rem; border-color: #dce7e2; box-shadow: 0 12px 32px -18px rgb(15 70 48 / .24), 0 2px 6px rgb(15 70 48 / .04); }
+.review-page[data-focus-mode="true"] { padding-inline: .75rem; }
+.review-page[data-focus-mode="true"] .review-layout { max-width: 72rem; }
+.review-page[data-focus-mode="true"] .study-card-stage { flex-shrink: 1; align-items: stretch; padding: 0; }
+.review-page[data-focus-mode="true"] .study-flashcard { max-width: none; height: auto; }
 .study-flashcard > [aria-live] > div:first-child { min-height: 15rem; padding-top: 1.5rem; padding-bottom: 1.5rem; }
 .study-flashcard > div:first-child { background: #fff; }
 .study-flashcard > div:last-child { background: #f8faf9; }
