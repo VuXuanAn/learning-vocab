@@ -5,6 +5,13 @@ export function noteMeaning(note: Note) {
   const field = note.template?.fields.find(field => /nghĩa|meaning|definition/iu.test(field.name))
   return note.values?.['Nghĩa tiếng Việt'] || (field && note.values?.[field.name]) || note.back
 }
+export function notePartOfSpeech(note: Note) {
+  const values = note.values ?? {}
+  const field = Object.keys(values).find(name => /^(loai tu|part of speech|word type|pos)$/.test(
+    name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase(),
+  ))
+  return (values['Loại từ'] || (field && values[field]) || '').replace(/<[^>]*>/g, '').trim()
+}
 export function managedNotes(notes: Note[], folders: VocabularyFolder[], folderId: string, includeChildren: boolean, query: string) {
   const scoped = folderId === 'all' ? notes : includeChildren ? filterNotesByFolder(notes, folderId, folders) : notes.filter(note => note.folderId === folderId)
   const key = query.normalize('NFKC').trim().toLocaleLowerCase('vi')

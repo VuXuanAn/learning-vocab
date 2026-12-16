@@ -1,6 +1,6 @@
 ﻿import type { Note } from './cards'
 import { noteWord, parseRelatedWords, wordKey } from './related-words'
-export interface CardGroup { id: string; label: string; rootId: string; notes: Note[]; total: number }
+export interface CardGroup { id: string; label: string; rootId: string; notes: Note[]; members: Note[]; total: number }
 export function groupRelatedNotes(allNotes: Note[], visibleNotes: Note[]): CardGroup[] {
   const byId = new Map(allNotes.map(note => [note.id, note]))
   const parents = new Map(allNotes.map(note => [note.id, note.id]))
@@ -34,6 +34,6 @@ export function groupRelatedNotes(allNotes: Note[], visibleNotes: Note[]): CardG
   return [...members.values()].map(notes => {
     const ordered = [...notes].sort((a,b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))
     const source = ordered[0]
-    return { id: source.id, rootId: source.id, label: noteWord(source) || source.front, total: notes.length, notes: ordered.filter(note => visible.has(note.id)), newest: Math.max(...notes.map(note => note.createdAt)) }
+    return { id: source.id, rootId: source.id, label: noteWord(source) || source.front, total: notes.length, notes: ordered.filter(note => visible.has(note.id)), members: ordered, newest: Math.max(...notes.map(note => note.createdAt)) }
   }).filter(group => group.notes.length > 0).sort((a,b) => b.newest - a.newest || a.id.localeCompare(b.id))
 }
