@@ -33,6 +33,7 @@ export class VocabDatabase extends Dexie {
   templates!: Table<CardTemplate, string>
   notes!: Table<Note, string>
   vocabularyImages!: Table<VocabularyImage, string>
+  studyTime!: Table<{ day: string; subject: string; ms: number; source: string; pending: number }, [string, string]>
   constructor(name = 'vocab-rows-unassigned') {
     super(name)
     // A new namespace intentionally excludes all legacy snapshot caches.
@@ -76,6 +77,12 @@ export class VocabDatabase extends Dexie {
       await tx.table('syncMeta').filter(row=>row.id.startsWith('grammar-examples-v1-')).delete()
     })
     this.version(11).stores({ vocabularyImages: 'id, createdAt' })
+    this.version(12).stores({ studyTime: '[day+subject], day' })
+    this.version(13).stores({ studyTime: '[day+subject], day, pending' }).upgrade(tx =>
+      tx.table('studyTime').toCollection().modify(row => {
+        row.source = crypto.randomUUID()
+        row.pending = 1
+      }).then(() => undefined))
   }
 }
 export let db = new VocabDatabase()

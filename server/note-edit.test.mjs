@@ -38,6 +38,25 @@ test('editing updates AI fields and pronunciation without changing IDs, folder o
  }finally{await db.delete()}
 })
 
+test('moving a note validates the destination and keeps review history',async()=>{
+ await db.open()
+ try {
+  await db.notes.add(note)
+  await db.folders.bulkAdd([{id:'target',permission:'editor'},{id:'locked',permission:'viewer'}])
+  const review={id:'word-custom',noteId:note.id,revision:4,stability:3}
+  await db.reviews.add(review)
+  await db.reviewLogs.add({id:'log',noteId:note.id,cardId:review.id})
+  await assert.rejects(()=>saveNoteEdits(note,note,'locked'),/quyền/)
+  await assert.rejects(()=>saveNoteEdits(note,note,'deleted'),/tồn tại/)
+  await saveNoteEdits(note,{...note,tags:'edited'},'target')
+  const saved=await db.notes.get(note.id)
+  assert.equal(saved.folderId,'target')
+  assert.equal(saved.tags,'edited')
+  assert.deepEqual(await db.reviews.get(review.id),review)
+  assert.equal(await db.reviewLogs.count(),1)
+ } finally {await db.delete()}
+})
+
 test('editing cloze preserves card groups and rejects deleted notes',async()=>{
  try{
   await db.open()

@@ -5,6 +5,7 @@ import VocabularyFolderSelect from '../lib/VocabularyFolderSelect'
 import ReadingSources from '../lib/ReadingSources'
 import TypedAnswer from '../lib/TypedAnswer'
 import { typedTarget, spellingTarget } from '../lib/typed-answer'
+import SameGroupWords from '../lib/SameGroupWords'
 import LinkedCardDialog from '../lib/LinkedCardDialog'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import NoteEditor from '../lib/NoteEditor'
@@ -52,11 +53,11 @@ function ReviewContent({ folderId }: { folderId: string }) {
   useEffect(() => {
     const root = studyRoot.current
     const change = () => setFocusMode(document.fullscreenElement === root)
-    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape' && !document.fullscreenElement && !document.querySelector('[role="dialog"], [role="alertdialog"]')) setFocusMode(false) }
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape' && !document.fullscreenElement && !document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')) setFocusMode(false) }
     let focusTimer: ReturnType<typeof setTimeout> | undefined
     const restoreKeyboard = () => {
       focusTimer = setTimeout(() => {
-        if (document.activeElement instanceof HTMLIFrameElement && root?.contains(document.activeElement) && !document.querySelector('[role="dialog"], [role="alertdialog"]')) root.focus({ preventScroll: true })
+        if (document.activeElement instanceof HTMLIFrameElement && root?.contains(document.activeElement) && !document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')) root.focus({ preventScroll: true })
       }, 0)
     }
     window.addEventListener('blur', restoreKeyboard)
@@ -188,7 +189,8 @@ function ReviewContent({ folderId }: { folderId: string }) {
   useEffect(() => {
     function keydown(event: KeyboardEvent) {
       const element = event.target instanceof HTMLElement ? event.target : null
-      const action = reviewShortcut(event, { hasCard: !!item, hasSeenAnswer, busy: saving || !!editing || inFlight.current, editing: !!element?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"]'), dialog: !!document.querySelector('[role="dialog"], [role="alertdialog"]') })
+      if (event.defaultPrevented || (event.key === ' ' && element?.closest('[aria-haspopup="menu"]'))) return
+      const action = reviewShortcut(event, { hasCard: !!item, hasSeenAnswer, busy: saving || !!editing || inFlight.current, editing: !!element?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"]'), dialog: !!document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]') })
       if (action === null) return
       event.preventDefault()
       if (action === 'speak') { studyRoot.current?.querySelector<HTMLButtonElement>('[data-study-speech="true"]:not(:disabled)')?.click() }
@@ -209,7 +211,12 @@ function ReviewContent({ folderId }: { folderId: string }) {
     {loading ? <p role="status" className="mt-8 text-slate-500">Đang tải thẻ và lịch ôn…</p> : !session ? <section className="panel mt-8 p-8 text-center sm:p-12"><Brain size={40} className="mx-auto text-emerald-700" /><h2 className="mt-5 text-2xl font-bold">{!hasScope?'Chọn thư mục để ôn tập':available.length ? `${available.length} thẻ cần học` : all.length ? 'Đã ôn xong các thẻ đến hạn' : 'Thêm từ đầu tiên của bạn'}</h2><p className="mt-3 text-slate-500">{!hasScope?'Chọn thư mục ở phía trên. Thư mục cha bao gồm các thư mục con.':available.length ? 'Mỗi thẻ học một lần trong phiên. Trạng thái bạn chọn quyết định lịch ôn tiếp theo.' : nextUpcoming ? `Lịch tiếp theo: ${new Date(nextUpcoming).toLocaleString('vi-VN')}` : 'Tạo và lưu từ vựng trước khi bắt đầu ôn tập.'}</p>{!hasScope?null:available.length ? <button type="button" className="primary mx-auto mt-7" onClick={start}>Bắt đầu ôn tập <ArrowRight size={18} /></button> : <button type="button" onClick={() => void openVocabulary()} className="primary mx-auto mt-7">Thêm từ vựng <ArrowRight size={18} /></button>}</section> : !queue.length ? <section className="panel mt-8 p-10 text-center" aria-live="polite"><Check size={40} className="mx-auto text-emerald-700" /><h2 className="mt-4 text-2xl font-bold">Hoàn thành phiên ôn tập!</h2><p className="mt-3 text-slate-500">Đã hoàn thành {completed} thẻ sau {session.attempts} lượt trả lời. Lịch tiếp theo đã được lưu.</p><button type="button" className="secondary mx-auto mt-6" onClick={() => { setSession(null); setRevealed(false) }}>Xem lịch ôn</button></section> : <section data-review-active={item ? 'true' : undefined} className={'review-session flex min-h-0 flex-1 flex-col gap-4 '+(focusMode?'':'mt-5')}>
       <div className="flex flex-wrap items-center justify-between gap-3 text-sm"><span className="text-slate-500">Hoàn thành <strong className="text-emerald-700">{completed}/{session.total}</strong> thẻ · {session.attempts} lượt trả lời</span><div className="flex flex-wrap items-center gap-2">{fullscreenButton}<button type="button" disabled={saving || !!editing} className="secondary h-10 w-40 shrink-0 whitespace-nowrap" onClick={() => { setSession(null); setRevealed(false) }}>Kết thúc phiên</button></div></div>
       <progress className="block h-1.5 w-full appearance-none overflow-hidden rounded-full border-0 bg-slate-200 accent-emerald-600 [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-emerald-600 [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-slate-200 [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-emerald-600" max={session.total || 1} value={completed} aria-label="Tiến độ ôn tập" />
-      {!item ? <div className="panel p-10 text-center"><Clock size={32} className="mx-auto text-emerald-700" /><h2 className="mt-4 text-xl font-semibold">Chờ lượt ôn tiếp theo</h2><p className="mt-3 text-slate-500">{queue.length} thẻ đang học lại. Thẻ tiếp theo sau {formatInterval(new Date(nextWaiting), now)}.</p><p className="mt-2 text-xs text-slate-400">Thẻ tự xuất hiện khi đến hạn. Bạn có thể kết thúc phiên và quay lại sau.</p></div> : <div className="study-card-stage"><article className="panel study-flashcard flex min-h-0 flex-col overflow-hidden"><div className="flex justify-between border-b border-slate-100 px-6 py-4 text-xs text-slate-500"><span>{template?.name ?? noteLabels[item.note.kind]}</span><div className="flex items-center gap-3"><span>{reversed ? 'ĐẢO CHIỀU · ' : ''}{revealed ? 'ĐÁP ÁN' : 'MẶT TRƯỚC'}</span><button type="button" className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-emerald-700 hover:bg-emerald-50 disabled:opacity-40" disabled={saving || !!editing} onClick={() => setEditing({note: item.note, cardId: item.card.id})}><Pencil size={15}/>Chỉnh sửa</button></div></div>
+      {!item ? <div className="panel p-10 text-center"><Clock size={32} className="mx-auto text-emerald-700" /><h2 className="mt-4 text-xl font-semibold">Chờ lượt ôn tiếp theo</h2><p className="mt-3 text-slate-500">{queue.length} thẻ đang học lại. Thẻ tiếp theo sau {formatInterval(new Date(nextWaiting), now)}.</p><p className="mt-2 text-xs text-slate-400">Thẻ tự xuất hiện khi đến hạn. Bạn có thể kết thúc phiên và quay lại sau.</p></div> : <div className="study-card-stage"><article className="panel study-flashcard flex min-h-0 flex-col overflow-hidden"><div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-6 py-4 text-xs text-slate-500">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span>{template?.name ?? noteLabels[item.note.kind]}</span>
+            <SameGroupWords key={item.note.id} note={item.note} portalContainer={studyRoot}/>
+          </div>
+          <div className="flex items-center gap-3"><span>{reversed ? 'ĐẢO CHIỀU · ' : ''}{revealed ? 'ĐÁP ÁN' : 'MẶT TRƯỚC'}</span><button type="button" className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-emerald-700 hover:bg-emerald-50 disabled:opacity-40" disabled={saving || !!editing} onClick={() => setEditing({note: item.note, cardId: item.card.id})}><Pencil size={15}/>Chỉnh sửa</button></div></div>
         {wordGroup.length > 1 && <label className="mb-0 flex items-center justify-center gap-2 border-b border-slate-100 px-3 py-2 text-sm text-slate-600">
           Từ loại
           <select className="min-w-0 max-w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-sm text-emerald-800" value={item.card.id} disabled={saving || !!editing} onChange={event => switchWordCard(event.target.value)}>
