@@ -1,3 +1,4 @@
+import RelationPicker from './RelationPicker'
 import { useState, type FormEvent } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from './db'
@@ -10,6 +11,7 @@ import { saveNoteEdits } from './note-edit'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 export default function NoteEditor({ note, onClose, onBusy }: { note: Note; onClose: (saved: boolean) => void; onBusy?: (busy: boolean) => void }) {
+  const [relations, setRelations] = useState(false)
   const [draft, setDraft] = useState<Note>(() => ({ ...note, values: { ...note.values } }))
   const [folderId, setFolderId] = useState(note.folderId ?? '')
   const folders = useLiveQuery(() => db.folders.toArray())
@@ -24,7 +26,13 @@ export default function NoteEditor({ note, onClose, onBusy }: { note: Note; onCl
     catch (error) { setError(error instanceof Error ? error.message : 'Không thể lưu thay đổi.') }
     finally { setBusy(false); onBusy?.(false) }
   }
-  return <form onSubmit={event => void save(event)} className="space-y-5 p-6" aria-label="Chỉnh sửa từ vựng"><fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
+  return <form onInvalid={() => setRelations(false)} onSubmit={event => void save(event)} className="space-y-5 p-6" aria-label="Chỉnh sửa từ vựng">
+    <div className="flex gap-2">
+      <Button type="button" aria-pressed={!relations} variant={relations ? 'outline' : 'default'} onClick={() => setRelations(false)}>Nội dung</Button>
+      <Button type="button" aria-pressed={relations} variant={relations ? 'default' : 'outline'} onClick={() => setRelations(true)}>Đồng nghĩa / Trái nghĩa</Button>
+    </div>
+    {relations && <fieldset disabled={busy}><RelationPicker draft={draft} onChange={setDraft}/></fieldset>}
+    <fieldset disabled={busy} className={relations ? 'hidden' : 'grid gap-4 sm:grid-cols-2'}>
     <div className="space-y-2 sm:col-span-2">
       <Label htmlFor="edit-note-folder">Thư mục lưu thẻ</Label>
       <select id="edit-note-folder" value={folderId} disabled={!folders || note.readOnly}

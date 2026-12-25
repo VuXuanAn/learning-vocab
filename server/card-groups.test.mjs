@@ -46,3 +46,20 @@ test('filtering preserves group identity and never reveals filtered-out notes',(
  assert.deepEqual(filtered[0].notes.map(row=>row.id),['b'])
  assert.deepEqual(groupRelatedNotes(all,[]),[])
 })
+
+test('manual meanings are symmetric, direct, and independent of word families', async () => {
+  const {semanticLinks, setRelation} = await import(relatedUrl)
+  const a = note('a', 'fast'), b = note('b', 'quick'), c = note('c', 'slow')
+  const first = setRelation(a, b.id, 'synonym')
+  const second = setRelation(b, c.id, 'antonym')
+  const notes = [first, second, c]
+  assert.equal(groupRelatedNotes(notes, notes).length, 3)
+  assert.deepEqual(semanticLinks(first, notes).map(link => link.card.id), ['b'])
+  assert.deepEqual(semanticLinks(second, notes).map(link => link.type), ['synonym', 'antonym'])
+  assert.equal(semanticLinks(c, notes)[0].incoming, true)
+  assert.equal(setRelation(a, a.id, 'synonym'), a)
+  const changed = setRelation(first, b.id, 'antonym')
+  assert.deepEqual(semanticLinks(changed, notes).map(link => link.type), ['antonym'])
+  assert.deepEqual(setRelation(changed, b.id), a)
+  assert.deepEqual(semanticLinks(first, [first, c]), [])
+})

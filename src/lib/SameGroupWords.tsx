@@ -1,7 +1,4 @@
-import { Menu } from '@base-ui/react/menu'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { ChevronDown } from 'lucide-react'
 import { Link, useLocation } from 'react-router-dom'
 import { groupRelatedNotes } from './card-groups'
 import { noteMeaning, notePartOfSpeech } from './card-manager'
@@ -17,7 +14,7 @@ const labels = new Map([
   ['adv', 'Adv'], ['adverb', 'Adv'], ['trạng từ', 'Adv'],
 ])
 
-export default function SameGroupWords({ note, portalContainer }: { note: Note; portalContainer?: Menu.Portal.Props['container'] }) {
+export default function SameGroupWords({ note }: { note: Note }) {
   const location = useLocation()
   const groups = useLiveQuery(async () => {
     const notes = await db.notes.toArray()
@@ -39,23 +36,21 @@ export default function SameGroupWords({ note, portalContainer }: { note: Note; 
   }, [note.id])
 
   if (!groups?.length) return null
-  return <DropdownMenu>
-    <DropdownMenuTrigger className="group flex cursor-pointer items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm font-medium text-emerald-800 hover:bg-emerald-100">
-      Xem các từ cùng loại <ChevronDown size={16} className="group-aria-expanded:rotate-180"/>
-    </DropdownMenuTrigger>
-    <DropdownMenuContent portalContainer={portalContainer} align="end" sideOffset={6} className="w-80 max-w-[calc(100vw-2rem)] space-y-1 p-2">
-      {groups.map(([type, rows]) => <DropdownMenuGroup key={type}>
-        <DropdownMenuLabel className="font-bold text-emerald-800">{type || 'Chưa rõ từ loại'}</DropdownMenuLabel>
+  return <section className="space-y-2 border-t border-slate-100 pt-4 text-left">
+    <h3 className="font-medium text-slate-600">Từ cùng loại</h3>
+    {groups.map(([type, rows]) => <div key={type} className="flex items-baseline gap-3 text-sm">
+      <span className="font-semibold text-slate-500">{type || 'Chưa rõ từ loại'}</span>
+      <div className="min-w-0 space-y-1">
         {rows.map(({ card, folder }) => {
           const params = new URLSearchParams(location.search)
           params.set('note', card.id)
-          return <Menu.LinkItem key={card.id} render={<Link to={{ pathname: location.pathname === '/review' ? '/review' : '/cards', search: '?' + params }}/> }
-            className="flex flex-col rounded-lg px-2 py-1.5 text-sm break-words outline-none data-highlighted:bg-emerald-50">
-            <span className="min-w-0 text-slate-600"><strong className="text-emerald-700">{noteWord(card)}</strong> {noteMeaning(card)}</span>
-            <span className="min-w-0 text-xs text-slate-500">{folder || 'Chưa có thư mục'}</span>
-          </Menu.LinkItem>
+          return <Link key={card.id} title={folder || 'Chưa có thư mục'}
+            to={{ pathname: location.pathname === '/review' ? '/review' : '/cards', search: '?' + params }}
+            className="block break-words text-slate-600 hover:decoration-2">
+            <strong className="text-emerald-700 underline underline-offset-4">{noteWord(card)}</strong> {noteMeaning(card)}
+          </Link>
         })}
-      </DropdownMenuGroup>)}
-    </DropdownMenuContent>
-  </DropdownMenu>
+      </div>
+    </div>)}
+  </section>
 }

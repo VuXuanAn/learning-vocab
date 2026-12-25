@@ -1,3 +1,4 @@
+import SemanticLinks from '../lib/SemanticLinks'
 import { readReviewSession, writeReviewSession, reviewSessionKey, type LocalReviewSession } from '../lib/local-review-session'
 import { selectReviewItem } from '../lib/review-selection'
 import CorrectAnswerBadge from '../lib/CorrectAnswerBadge'
@@ -5,7 +6,6 @@ import VocabularyFolderSelect from '../lib/VocabularyFolderSelect'
 import ReadingSources from '../lib/ReadingSources'
 import TypedAnswer from '../lib/TypedAnswer'
 import { typedTarget, spellingTarget } from '../lib/typed-answer'
-import SameGroupWords from '../lib/SameGroupWords'
 import LinkedCardDialog from '../lib/LinkedCardDialog'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import NoteEditor from '../lib/NoteEditor'
@@ -214,7 +214,6 @@ function ReviewContent({ folderId }: { folderId: string }) {
       {!item ? <div className="panel p-10 text-center"><Clock size={32} className="mx-auto text-emerald-700" /><h2 className="mt-4 text-xl font-semibold">Chờ lượt ôn tiếp theo</h2><p className="mt-3 text-slate-500">{queue.length} thẻ đang học lại. Thẻ tiếp theo sau {formatInterval(new Date(nextWaiting), now)}.</p><p className="mt-2 text-xs text-slate-400">Thẻ tự xuất hiện khi đến hạn. Bạn có thể kết thúc phiên và quay lại sau.</p></div> : <div className="study-card-stage"><article className="panel study-flashcard flex min-h-0 flex-col overflow-hidden"><div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-6 py-4 text-xs text-slate-500">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <span>{template?.name ?? noteLabels[item.note.kind]}</span>
-            <SameGroupWords key={item.note.id} note={item.note} portalContainer={studyRoot}/>
           </div>
           <div className="flex items-center gap-3"><span>{reversed ? 'ĐẢO CHIỀU · ' : ''}{revealed ? 'ĐÁP ÁN' : 'MẶT TRƯỚC'}</span><button type="button" className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-emerald-700 hover:bg-emerald-50 disabled:opacity-40" disabled={saving || !!editing} onClick={() => setEditing({note: item.note, cardId: item.card.id})}><Pencil size={15}/>Chỉnh sửa</button></div></div>
         {wordGroup.length > 1 && <label className="mb-0 flex items-center justify-center gap-2 border-b border-slate-100 px-3 py-2 text-sm text-slate-600">
@@ -231,7 +230,7 @@ function ReviewContent({ folderId }: { folderId: string }) {
           {item.note.kind === 'ai' ? <AIVocabularyCard note={item.note} revealed={revealed} reversed={reversed} autoVoice={autoVoice} answerCorrect={typedCorrect}/> : template?.format === 'html' ? <div className="p-4"><CardHtml template={template} content={revealed ? item.card.back : item.card.front} title={revealed ? 'Đáp án ôn tập' : 'Câu hỏi ôn tập'} /></div> : <div className="flex min-h-80 flex-col items-center justify-center p-8 text-center" style={template ? { textAlign: template.align, color: template.color, fontSize: template.fontSize } : undefined}><p className="flex w-full flex-wrap items-center justify-center gap-2 whitespace-pre-wrap break-words text-3xl font-semibold">{typedCorrect!==undefined&&!reversed&&<CorrectAnswerBadge correct={typedCorrect}/>}<span className="min-w-0">{item.card.front}</span></p>{revealed && <p className="mt-7 w-full whitespace-pre-wrap break-words border-t border-slate-200 pt-7 text-xl text-emerald-800">{typedCorrect!==undefined&&reversed&&<span className="mr-2 inline-flex align-middle"><CorrectAnswerBadge correct={typedCorrect}/></span>}{item.card.back}</p>}</div>}
           {revealed && item.card.extra && <p className="whitespace-pre-wrap break-words px-8 pb-6 text-sm leading-7 text-slate-500">{item.card.extra}</p>}
           {item.note.kind !== 'ai' && speechText.trim() && (!reversed || revealed) && <div className="px-6 pb-5"><SpeakButton studyShortcut text={speechText} lang={template?.speech?.lang} rate={template?.speech?.rate} autoPlay={autoVoice} /></div>}
-          {revealed&&item.note.kind!=='ai'&&<div className="px-6 pb-5"><ReadingSources note={item.note}/></div>}
+          {revealed&&item.note.kind!=='ai'&&<div className="px-6 pb-5 space-y-5"><SemanticLinks key={item.note.id} note={item.note}/><ReadingSources note={item.note}/></div>}
           {answerTarget && <div hidden={revealed}><TypedAnswer key={typedKey} target={answerTarget} onChecked={matched=>setTypedResult({key:typedKey,matched})} revealed={revealed} disabled={saving || !!editing} onReveal={() => {setUnlockedTurn(reviewTurn);setRevealed(true)}}/></div>}
           {practiceTarget && <div hidden={!revealed}><TypedAnswer key={reviewTurn+':spelling:'+typedRevision+':'+practiceTarget.expected} target={practiceTarget} practice revealed={revealed} disabled={saving || !!editing} onReveal={() => {}}/></div>}
         </div>

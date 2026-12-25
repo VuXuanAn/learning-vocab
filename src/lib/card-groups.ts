@@ -1,5 +1,5 @@
 ﻿import type { Note } from './cards'
-import { noteWord, parseRelatedWords, wordKey } from './related-words'
+import { noteWord, parseRelatedWords, semanticPrefix, wordKey } from './related-words'
 export interface CardGroup { id: string; label: string; rootId: string; notes: Note[]; members: Note[]; total: number }
 export function groupRelatedNotes(allNotes: Note[], visibleNotes: Note[]): CardGroup[] {
   const byId = new Map(allNotes.map(note => [note.id, note]))
@@ -25,7 +25,7 @@ export function groupRelatedNotes(allNotes: Note[], visibleNotes: Note[]): CardG
       else tokens.set(key, note.id)
     }
     for (const [key, target] of Object.entries(note.values ?? {})) {
-      if (key.startsWith('__relatedNote:') && byId.has(target)) join(note.id, target)
+      if (key.startsWith('__relatedNote:') && !key.startsWith(semanticPrefix) && byId.has(target)) join(note.id, target)
     }
   }
   const members = new Map<string, Note[]>()
